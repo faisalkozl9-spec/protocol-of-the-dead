@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>بروتوكول الموتى — Protocol of the Dead</title>
+  <style>
+    :root {
+      --bg: #070b0a;
+      --panel: rgba(10, 16, 14, 0.82);
+      --line: rgba(190, 225, 205, 0.16);
+      --text: #eef5f0;
+      --muted: #9eb3a7;
+      --accent: #e05a2b;
+      --perk-revive: #39d5ff;
+      --perk-jug: #ff3b4e;
+      --perk-speed: #33e07a;
+      --perk-double: #ffbe2e;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+    }
+
+    canvas#gameCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* شاشة الخطأ الاحتياطية */
+    #errBox {
+      display: none; position: fixed; inset: 0; z-index: 999;
+      background: #0b0d0c; color: #ffd2c7; padding: 24px;
+      align-items: center; justify-content: center; text-align: center;
+    }
+    #errBox.show { display: flex; }
+
+    /* المنيو الرئيسي */
+    #menu {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 50% 82%, rgba(224, 90, 43, 0.34), transparent 46%),
+        radial-gradient(circle at 18% 20%, rgba(45, 92, 76, 0.25), transparent 55%),
+        linear-gradient(180deg, rgba(6, 10, 9, 0.72), rgba(6, 9, 8, 0.96));
+    }
+    .menu-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .brand h1 { margin: 0; font-size: clamp(28px, 6vw, 52px); letter-spacing: 0.5px; }
+    .brand p { margin: 6px 0 0; color: var(--muted); max-width: 560px; font-size: 14px; line-height: 1.5; }
+    .story-strip {
+      margin-top: 12px; padding: 10px 14px; border-radius: 10px;
+      background: var(--panel); border: 1px solid var(--line);
+      font-size: 13px; color: #dceae2; max-width: 640px;
+    }
+    .menu-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+    button {
+      cursor: pointer; border: 1px solid var(--line); border-radius: 10px;
+      background: rgba(20, 30, 26, 0.9); color: var(--text);
+      padding: 11px 18px; font-size: 14px; font-weight: 700;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: linear-gradient(135deg, #e05a2b, #a82d14);
+      border-color: rgba(255, 180, 140, 0.45);
+      padding: 13px 28px; font-size: 16px;
+    }
+
+    /* نافذة الإعدادات */
+    #settingsModal {
+      display: none; position: fixed; inset: 0; z-index: 50;
+      background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center; padding: 16px;
+    }
+    #settingsModal.open { display: flex; }
+    .modal-card {
+      width: min(460px, 100%); background: #0f1614; border: 1px solid var(--line);
+      border-radius: 14px; padding: 20px; display: grid; gap: 14px;
+    }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+    input[type="range"] { width: 170px; accent-color: var(--accent); }
+
+    /* HUD مضغوط بدون تداخل */
+    #hud { display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+    #hud.active { display: block; }
+
+    .hud-top {
+      position: absolute; top: 10px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+    }
+    .hud-card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 7px 11px; backdrop-filter: blur(6px);
+    }
+    .round-num { font-size: 22px; font-weight: 900; color: #ff8252; line-height: 1; }
+    .sub-stat { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .points-val { font-size: 19px; font-weight: 900; color: #ffd45c; }
+
+    #radioBanner {
+      position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
+      background: rgba(12, 18, 16, 0.9); border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px; padding: 6px 14px; font-size: 12px;
+      opacity: 0; transition: opacity 0.25s ease; white-space: nowrap;
+    }
+    #radioBanner.show { opacity: 1; }
+
+    #promptBox {
+      position: absolute; bottom: 138px; left: 50%; transform: translateX(-50%);
+      background: rgba(9, 14, 12, 0.92); border: 1px solid rgba(255, 212, 92, 0.55);
+      color: #fff3c4; border-radius: 10px; padding: 8px 16px; font-size: 13px; font-weight: 700;
+      display: none; pointer-events: auto; cursor: pointer;
+    }
+    #promptBox.show { display: block; }
+
+    #crosshair {
+      position: absolute; left: 50%; top: 50%; width: 16px; height: 16px;
+      transform: translate(-50%, -50%); pointer-events: none;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ""; position: absolute; background: rgba(255, 255, 255, 0.78);
+    }
+    #crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
+    #crosshair::after { top: 7px; left: 0; width: 16px; height: 2px; }
+
+    .hud-bottom {
+      position: absolute; bottom: 10px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+    }
+    .hp-wrap { width: 170px; }
+    .hp-bar { height: 9px; background: rgba(255, 255, 255, 0.12); border-radius: 99px; overflow: hidden; margin-top: 5px; }
+    .hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff3b4e, #ff965a); transition: width 0.12s ease; }
+    .perks-row { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+    .perk-badge {
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.25); display: none;
+    }
+    .perk-badge.on { display: inline-block; }
+
+    .ammo-box { text-align: left; min-width: 118px; }
+    .weapon-name { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .ammo-nums { font-size: 20px; font-weight: 900; }
+
+    /* أزرار اللمس */
+    #touchControls { display: none; position: fixed; inset: 0; z-index: 16; pointer-events: none; }
+    #touchControls.active { display: block; }
+    .stick-zone {
+      position: absolute; left: 16px; bottom: 72px; width: 116px; height: 116px;
+      border-radius: 50%; background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2); pointer-events: auto;
+    }
+    .stick-knob {
+      position: absolute; left: 38px; top: 38px; width: 40px; height: 40px;
+      border-radius: 50%; background: rgba(255, 255, 255, 0.36);
+    }
+    .touch-btns {
+      position: absolute; right: 14px; bottom: 74px;
+      display: grid; grid-template-columns: repeat(2, 58px); gap: 8px; pointer-events: auto;
+    }
+    .t-btn {
+      width: 58px; height: 58px; border-radius: 50%; padding: 0; font-size: 12px;
+      background: rgba(16, 24, 21, 0.78); border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .t-btn.fire { background: rgba(224, 90, 43, 0.85); }
+
+    /* شاشة نهاية الجولة */
+    #gameOver {
+      display: none; position: fixed; inset: 0; z-index: 40;
+      background: rgba(5, 7, 7, 0.88); align-items: center; justify-content: center; text-align: center; padding: 20px;
+    }
+    #gameOver.show { display: flex; }
+    .over-card {
+      background: #101614; border: 1px solid var(--line); border-radius: 16px;
+      padding: 26px; width: min(380px, 100%); display: grid; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <div id="errBox">
+    <div>
+      <h2>تعذّر تشغيل المحرك ثلاثي الأبعاد</h2>
+      <p id="errText">تأكد من الاتصال بالإنترنت لتحميل Three.js أو جرّب متصفحاً حديثاً.</p>
+    </div>
+  </div>
+
+  <!-- المنيو الضبابي -->
+  <section id="menu">
+    <div class="menu-top">
+      <div>
+        <div class="brand">
+          <h1>بروتوكول الموتى</h1>
+          <p>مختبر أبحاث 1980 وسط غابة ضبابية — تجربة «بروتوكول الإحياء» خرجت عن السيطرة.</p>
+        </div>
+        <div class="story-strip">
+          فريق أوروبي من أربعة متخصصين يعمل مع الجنود في محطة معزولة. تبدأ بشخصية عشوائية ومسدس <strong>M1911</strong> — افتح الأبواب (500 / 750 / 1000)، فعّل الماكينات، واصمد لأطول جولة.
+        </div>
+      </div>
+      <div class="menu-actions">
+        <button id="btnSettings">الإعدادات</button>
+      </div>
+    </div>
+
+    <div class="menu-actions">
+      <button id="btnStart" class="primary">ابدأ الصمود</button>
+      <span style="font-size: 12px; color: var(--muted);">كمبيوتر: WASD + ماوس + E للشراء + R للتلقيم | جوال: لمس تلقائي</span>
+    </div>
+  </section>
+
+  <!-- نافذة الإعدادات -->
+  <div id="settingsModal">
+    <div class="modal-card">
+      <h3 style="margin: 0;">الإعدادات</h3>
+      <div class="row">
+        <label for="optSens">حساسية النظر</label>
+        <input id="optSens" type="range" min="0.4" max="2.4" step="0.1" value="1.1" />
+      </div>
+      <div class="row">
+        <label for="optFov">مجال الرؤية (FOV)</label>
+        <input id="optFov" type="range" min="60" max="95" step="1" value="75" />
+      </div>
+      <div class="row">
+        <label for="optTouch">تحكم اللمس</label>
+        <select id="optTouch" style="background:#16201c;color:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;">
+          <option value="auto">تلقائي</option>
+          <option value="on">تشغيل</option>
+          <option value="off">إيقاف</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button id="btnCloseSettings" class="primary">حفظ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-card">
+        <div class="round-num" id="hudRound">1</div>
+        <div class="sub-stat">متبقي: <span id="hudZombies">0</span> | <span id="hudChar">---</span></div>
+      </div>
+      <div class="hud-card" style="text-align:left;">
+        <div class="points-val" id="hudPoints">500</div>
+        <div class="sub-stat" id="hudPower"></div>
+      </div>
+    </div>
+
+    <div id="radioBanner"></div>
+    <div id="crosshair"></div>
+    <div id="promptBox"></div>
+
+    <div class="hud-bottom">
+      <div class="hud-card hp-wrap">
+        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+          <span>الصحة</span>
+          <span id="hudHpText">100</span>
+        </div>
+        <div class="hp-bar"><div class="hp-fill" id="hudHpFill"></div></div>
+        <div class="perks-row">
+          <span class="perk-badge" id="perkRevive" style="color:var(--perk-revive);">كويك ريفيف</span>
+          <span class="perk-badge" id="perkJug" style="color:var(--perk-jug);">زقر نوق</span>
+          <span class="perk-badge" id="perkSpeed" style="color:var(--perk-speed);">سبيد كولا</span>
+          <span class="perk-badge" id="perkDouble" style="color:var(--perk-double);">دبل تاب</span>
+        </div>
+      </div>
+
+      <div class="hud-card ammo-box">
+        <div class="weapon-name" id="hudWeapon">M1911</div>
+        <div class="ammo-nums"><span id="hudMag">8</span> / <span id="hudReserve">32</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- تحكم اللمس -->
+  <div id="touchControls">
+    <div class="stick-zone" id="stickZone"><div class="stick-knob" id="stickKnob"></div></div>
+    <div class="touch-btns">
+      <button class="t-btn fire" id="tFire">إطلاق</button>
+      <button class="t-btn" id="tReload">تلقيم</button>
+      <button class="t-btn" id="tUse">تفاعل</button>
+      <button class="t-btn" id="tSwap">سلاح</button>
+    </div>
+  </div>
+
+  <!-- نهاية الجولة -->
+  <div id="gameOver">
+    <div class="over-card">
+      <h2 style="margin:0;color:#ff6b57;">سقط الفريق</h2>
+      <div style="color:var(--muted);font-size:14px;">
+        الجولة: <strong id="overRound">1</strong> — النقاط: <strong id="overPoints">0</strong>
+      </div>
+      <button id="btnRestart" class="primary">إعادة المحاولة</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (function () {
+      const errBox = document.getElementById("errBox");
+      if (!window.THREE) {
+        errBox.classList.add("show");
+        return;
+      }
+
+      // إعدادات محفوظة
+      const defaults = { sens: 1.1, fov: 75, touch: "auto" };
+      let settings = { ...defaults };
+      try {
+        const saved = JSON.parse(localStorage.getItem("potd_settings") || "{}");
+        settings = { ...settings, ...saved };
+      } catch (_) {}
+
+      const optSens = document.getElementById("optSens");
+      const optFov = document.getElementById("optFov");
+      const optTouch = document.getElementById("optTouch");
+      optSens.value = settings.sens;
+      optFov.value = settings.fov;
+      optTouch.value = settings.touch;
+
+      // الشخصيات الأوروبية (1980) - اختيار عشوائي بدون تكرار متتالي
+      const CHARACTERS = [
+        { name: "لوكاس هارتمان", color: "#4cc9f0", line: "لوكاس: التيار غير مستقر، خلّوا عينكم على الأبواب." },
+        { name: "كلير بوفال", color: "#80ed99", line: "كلير: العينة خرجت عن السيطرة، لا تقفوا في الممرات الضيقة." },
+        { name: "ماتيو كوستا", color: "#ff7b54", line: "ماتيو: السلاح جاهز، اجمعوا النقاط وافتحوا المختبر." },
+        { name: "إيلينا فالكوفا", color: "#f9c74f", line: "إيلينا: الراديو يلتقط نبضات من كبسولة البروتوكول." }
+      ];
+      let lastCharIdx = -1;
+
+      // الأسلحة (البداية M1911 + أسلحة جدار)
+      const WEAPONS = {
+        m1911:   { id: "m1911",   name: "M1911",   cost: 0,    dmg: 34, mag: 8,  reserve: 32, fireRate: 0.24, reload: 1.25, color: 0x3b4046 },
+        mp5:     { id: "mp5",     name: "MP5-80",  cost: 1000, dmg: 24, mag: 30, reserve: 120, fireRate: 0.10, reload: 1.5,  color: 0x252a2e },
+        shotgun: { id: "shotgun", name: "M870",    cost: 1500, dmg: 22, pellets: 6, mag: 6, reserve: 36, fireRate: 0.72, reload: 1.8, color: 0x5c3a21 }
+      };
+
+      // إعداد Three.js
+      const canvas = document.getElementById("gameCanvas");
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x09100e);
+      scene.fog = new THREE.FogExp2(0x0a1310, 0.032);
+
+      const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.1, 90);
+      const yawObj = new THREE.Object3D();
+      const pitchObj = new THREE.Object3D();
+      yawObj.add(pitchObj);
+      pitchObj.add(camera);
+      scene.add(yawObj);
+
+      // إضاءة المختبر
+      scene.add(new THREE.AmbientLight(0x526b62, 1.05));
+      const dirLight = new THREE.DirectionalLight(0x9ec5b5, 0.85);
+      dirLight.position.set(12, 18, 10);
+      scene.add(dirLight);
+
+      // موديل M1911 ثلاثي الأبعاد
+      const gunGroup = new THREE.Group();
+      const slideMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.065, 0.075, 0.34),
+        new THREE.MeshStandardMaterial({ color: 0x454c54, metalness: 0.65, roughness: 0.35 })
+      );
+      slideMesh.position.set(0, 0.03, -0.14);
+      const gripMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.058, 0.16, 0.085),
+        new THREE.MeshStandardMaterial({ color: 0x4e2d18, roughness: 0.85 })
+      );
+      gripMesh.position.set(0, -0.065, -0.01);
+      gripMesh.rotation.x = 0.25;
+      gunGroup.add(slideMesh, gripMesh);
+      gunGroup.position.set(0.24, -0.22, -0.34);
+      camera.add(gunGroup);
+
+      // أرضية المختبر
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(46, 46),
+        new THREE.MeshStandardMaterial({ color: 0x1b2320, roughness: 0.85 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      scene.add(floor);
+
+      const colliders = []; // { minX, maxX, minZ, maxZ }
+      const doors = [];
+      const interactables = [];
+      const zombieSpawns = [];
+      const pickups = [];
+      const zombies = [];
+      let mysteryBoxMesh = null;
+      let mysteryBoxPos = new THREE.Vector3(14, 0, -10);
+
+      function addWall(x, z, w, d, h = 3.4, color = 0x2b3632) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.78 })
+        );
+        mesh.position.set(x, h / 2, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        return mesh;
+      }
+
+      function addLabProp(x, z, w, h, d, color, solid = true) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
+        );
+        mesh.position.set(x, h / 2, z);
+        scene.add(mesh);
+        if (solid) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        return mesh;
+      }
+
+      function addDoor(x, z, w, d, cost, label) {
+        const mat = new THREE.MeshStandardMaterial({ color: 0x7b2cbf, transparent: true, opacity: 0.78 });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 3.0, d), mat);
+        mesh.position.set(x, 1.5, z);
+        scene.add(mesh);
+        const door = { x, z, w, d, cost, label, open: false, mesh, col: null };
+        const col = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
+        door.col = col;
+        colliders.push(col);
+        doors.push(door);
+        interactables.push({
+          x, z, radius: 3.1,
+          getPrompt: () => door.open ? "" : `فتح ${label} — ${cost} نقطة (E)`,
+          action: () => {
+            if (door.open || state.points < cost) return;
+            state.points -= cost;
+            door.open = true;
+            scene.remove(door.mesh);
+            const idx = colliders.indexOf(door.col);
+            if (idx !== -1) colliders.splice(idx, 1);
+            showRadio(`تم فتح ${label}`);
+          }
+        });
+      }
+
+      function addPerkMachine(x, z, id, name, cost, colorHex) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(1.2, 2.3, 1.1),
+          new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.28, roughness: 0.35 })
+        );
+        body.position.y = 1.15;
+        group.add(body);
+        group.position.set(x, 0, z);
+        scene.add(group);
+        colliders.push({ minX: x - 0.65, maxX: x + 0.65, minZ: z - 0.65, maxZ: z + 0.65 });
+
+        interactables.push({
+          x, z, radius: 2.7,
+          getPrompt: () => state.perks[id] ? `${name} مفعّل` : `شراء ${name} — ${cost} نقطة (E)`,
+          action: () => {
+            if (state.perks[id] || state.points < cost) return;
+            state.points -= cost;
+            state.perks[id] = true;
+            if (id === "jug") { state.maxHp = 200; state.hp = 200; }
+            syncPerksHud();
+            showRadio(`تم تفعيل ${name}`);
+          }
+        });
+      }
+
+      function addWallWeapon(x, z, weaponKey) {
+        const w = WEAPONS[weaponKey];
+        const plate = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 0.42, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x9aa5a0, emissive: 0x22302b, emissiveIntensity: 0.3 })
+        );
+        plate.position.set(x, 1.45, z);
+        scene.add(plate);
+
+        interactables.push({
+          x, z, radius: 2.8,
+          getPrompt: () => `شراء ${w.name} — ${w.cost} نقطة (E)`,
+          action: () => {
+            if (state.points < w.cost) return;
+            state.points -= w.cost;
+            equipWeapon(weaponKey);
+            showRadio(`تم تجهيز ${w.name}`);
+          }
+        });
+      }
+
+      // بناء خريطة المختبر على مخطط المستخدم (موسّعة لتفادي الانحشار)
+      function buildLabMap() {
+        // الحدود الخارجية
+        addWall(0, -18, 38, 1);
+        addWall(0, 18, 38, 1);
+        addWall(-19, 0, 1, 37);
+        addWall(19, 0, 1, 37);
+
+        // الجدران الداخلية مع فتحات أبواب (500 / 750 / 1000)
+        addWall(-6, -12, 1, 11);
+        addWall(-15.5, -6.5, 7, 1);
+        addWall(-7.5, -6.5, 4, 1);
+        addWall(7, -6.5, 22, 1);
+
+        addWall(-8, 4, 1, 20);
+        addWall(6, 4, 1, 20);
+        addWall(-2, 4, 9, 1);
+
+        // الأبواب المعتمدة
+        addDoor(-11.5, -6.5, 3.4, 1.1, 500, "الباب الأول");
+        addDoor(-6, -4.2, 1.1, 3.4, 750, "الباب الثاني");
+        addDoor(-2, -6.5, 3.4, 1.1, 1000, "باب المختبر الأوسط");
+        addDoor(6, -1.5, 1.1, 3.4, 1000, "باب الصندوق");
+        addDoor(0, 17.5, 3.6, 1.1, 1000, "باب الطوارئ الجنوبي");
+
+        // أثاث وأدوات المختبر (كبسولات عزل، طاولات فحص، رفوف، صناديق)
+        addLabProp(-15, -14, 3.2, 1.0, 1.4, 0x3b4d49); // طاولة فحص
+        addLabProp(15, -14, 2.2, 2.7, 2.2, 0x2b7a78);  // كبسولة عزل
+        addLabProp(12, 12, 3.6, 1.1, 1.5, 0x4a5759);   // رف معدني
+        addLabProp(-14, 12, 2.4, 1.1, 1.6, 0x5c4b37);  // صناديق جنود
+        addLabProp(0, 10, 2.0, 2.4, 2.0, 0x224c54);    // أسطوانة البروتوكول
+        // كوابل أرضية غير صلبة
+        const cable = new THREE.Mesh(new THREE.BoxGeometry(6, 0.05, 0.22), new THREE.MeshStandardMaterial({ color: 0x151515 }));
+        cable.position.set(10, 0.03, -11);
+        scene.add(cable);
+
+        // الـ Perks
+        addPerkMachine(-17.8, -10.5, "revive", "كويك ريفيف", 500, 0x39d5ff);
+        addPerkMachine(17.8, 7.5, "speed", "سبيد كولا", 2000, 0x33e07a);
+        addPerkMachine(17.8, 14.5, "jug", "زقر نوق", 2500, 0xff3b4e);
+        addPerkMachine(-17.8, 15.5, "double", "دبل تاب", 1500, 0xffbe2e);
+
+        // أسلحة الجدار
+        addWallWeapon(3, -17.3, "mp5");
+        addWallWeapon(-18.3, 4, "shotgun");
+
+        // الصندوق (Mystery Box)
+        mysteryBoxMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(1.7, 1.0, 1.1),
+          new THREE.MeshStandardMaterial({ color: 0xd99b26, emissive: 0x5a3808, roughness: 0.4 })
+        );
+        mysteryBoxMesh.position.set(mysteryBoxPos.x, 0.5, mysteryBoxPos.z);
+        scene.add(mysteryBoxMesh);
+        colliders.push({ minX: mysteryBoxPos.x - 0.9, maxX: mysteryBoxPos.x + 0.9, minZ: mysteryBoxPos.z - 0.6, maxZ: mysteryBoxPos.z + 0.6 });
+
+        interactables.push({
+          x: mysteryBoxPos.x, z: mysteryBoxPos.z, radius: 2.9,
+          getPrompt: () => "الصندوق العشوائي — 950 نقطة (E)",
+          action: () => {
+            if (state.points < 950) return;
+            state.points -= 950;
+            const pool = ["mp5", "shotgun", "m1911"];
+            const pick = pool[Math.floor(Math.random() * pool.length)];
+            equipWeapon(pick);
+            showRadio(`الصندوق منحك ${WEAPONS[pick].name}`);
+          }
+        });
+
+        // نقاط ريسبون الزومبي
+        zombieSpawns.push(
+          new THREE.Vector3(-17, 0, -15),
+          new THREE.Vector3(17, 0, -15),
+          new THREE.Vector3(17, 0, 1),
+          new THREE.Vector3(0, 0, 16),
+          new THREE.Vector3(-17, 0, 15)
+        );
+      }
+
+      buildLabMap();
+
+      // حالة اللعبة
+      const state = {
+        running: false,
+        round: 1,
+        toSpawn: 0,
+        spawnTimer: 0,
+        points: 500,
+        hp: 100,
+        maxHp: 100,
+        perks: { revive: false, jug: false, speed: false, double: false },
+        weapons: [
+          { key: "m1911", mag: 8, reserve: 32 },
+          null
+        ],
+        activeSlot: 0,
+        fireCooldown: 0,
+        reloading: false,
+        reloadTimer: 0,
+        recoil: 0,
+        doublePtsTimer: 0,
+        instaKillTimer: 0,
+        charName: ""
+      };
+
+      function currentWeaponMeta() {
+        return WEAPONS[state.weapons[state.activeSlot].key];
+      }
+
+      function equipWeapon(key) {
+        const meta = WEAPONS[key];
+        const slotObj = { key, mag: meta.mag, reserve: meta.reserve };
+        if (!state.weapons[1] && key !== "m1911") {
+          state.weapons[1] = slotObj;
+          state.activeSlot = 1;
+        } else {
+          state.weapons[state.activeSlot] = slotObj;
+        }
+        state.reloading = false;
+        syncHud();
+      }
+
+      function pickRandomCharacter() {
+        let idx = Math.floor(Math.random() * CHARACTERS.length);
+        if (idx === lastCharIdx) idx = (idx + 1) % CHARACTERS.length;
+        lastCharIdx = idx;
+        const c = CHARACTERS[idx];
+        state.charName = c.name;
+        document.getElementById("hudChar").textContent = c.name;
+        document.getElementById("hudChar").style.color = c.color;
+        showRadio(c.line);
+      }
+
+      let radioTimeout = null;
+      function showRadio(text) {
+        const el = document.getElementById("radioBanner");
+        el.textContent = text;
+        el.classList.add("show");
+        clearTimeout(radioTimeout);
+        radioTimeout = setTimeout(() => el.classList.remove("show"), 3400);
+      }
+
+      function syncPerksHud() {
+        document.getElementById("perkRevive").classList.toggle("on", state.perks.revive);
+        document.getElementById("perkJug").classList.toggle("on", state.perks.jug);
+        document.getElementById("perkSpeed").classList.toggle("on", state.perks.speed);
+        document.getElementById("perkDouble").classList.toggle("on", state.perks.double);
+      }
+
+      function syncHud() {
+        const cur = state.weapons[state.activeSlot];
+        const meta = WEAPONS[cur.key];
+        document.getElementById("hudRound").textContent = state.round;
+        document.getElementById("hudZombies").textContent = zombies.length + state.toSpawn;
+        document.getElementById("hudPoints").textContent = state.points;
+        document.getElementById("hudHpText").textContent = Math.max(0, Math.ceil(state.hp));
+        document.getElementById("hudHpFill").style.width = `${Math.max(0, (state.hp / state.maxHp) * 100)}%`;
+        document.getElementById("hudWeapon").textContent = meta.name;
+        document.getElementById("hudMag").textContent = state.reloading ? "..." : cur.mag;
+        document.getElementById("hudReserve").textContent = cur.reserve;
+
+        const powerTxt = [];
+        if (state.doublePtsTimer > 0) powerTxt.push(`2X (${Math.ceil(state.doublePtsTimer)}s)`);
+        if (state.instaKillTimer > 0) powerTxt.push(`INSTA (${Math.ceil(state.instaKillTimer)}s)`);
+        document.getElementById("hudPower").textContent = powerTxt.join(" • ");
+      }
+
+      function startRound(r) {
+        state.round = r;
+        state.toSpawn = 6 + r * 3;
+        state.spawnTimer = 0.6;
+        if (r % 5 === 0) {
+          scene.fog.color.setHex(0x280d0d);
+          showRadio("تحذير: تصاعد بروتوكول الإحياء!");
+        } else {
+          scene.fog.color.setHex(0x0a1310);
+        }
+      }
+
+      function spawnZombie() {
+        const sp = zombieSpawns[Math.floor(Math.random() * zombieSpawns.length)];
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(0.75, 1.35, 0.45),
+          new THREE.MeshStandardMaterial({ color: 0x48634d, roughness: 0.9 })
+        );
+        body.position.y = 1.05;
+        const head = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.45, 0.45),
+          new THREE.MeshStandardMaterial({ color: 0x6f8470, roughness: 0.8 })
+        );
+        head.position.y = 2.0;
+        group.add(body, head);
+        group.position.set(sp.x, 0, sp.z);
+        scene.add(group);
+
+        zombies.push({
+          mesh: group,
+          hp: 75 + state.round * 28,
+          speed: Math.min(5.2, 2.35 + state.round * 0.14),
+          atkCooldown: 0
+        });
+      }
+
+      function spawnPowerup(pos) {
+        const types = ["ammo", "double", "insta", "nuke"];
+        const type = types[Math.floor(Math.random() * types.length)];
+        const colors = { ammo: 0x39d5ff, double: 0xffbe2e, insta: 0xff3b4e, nuke: 0xff8800 };
+        const mesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.45, 0),
+          new THREE.MeshStandardMaterial({ color: colors[type], emissive: colors[type], emissiveIntensity: 0.5 })
+        );
+        mesh.position.set(pos.x, 1.1, pos.z);
+        scene.add(mesh);
+        pickups.push({ type, mesh, ttl: 16 });
+      }
+
+      function collectPowerup(p) {
+        scene.remove(p.mesh);
+        if (p.type === "ammo") {
+          state.weapons.forEach((w) => {
+            if (!w) return;
+            w.reserve = WEAPONS[w.key].reserve;
+          });
+          showRadio("MAX AMMO");
+        } else if (p.type === "double") {
+          state.doublePtsTimer = 20;
+          showRadio("DOUBLE POINTS");
+        } else if (p.type === "insta") {
+          state.instaKillTimer = 20;
+          showRadio("INSTA-KILL");
+        } else if (p.type === "nuke") {
+          zombies.forEach((z) => scene.remove(z.mesh));
+          zombies.length = 0;
+          state.points += 400;
+          showRadio("NUKE!");
+        }
+      }
+
+      function collidesAt(x, z, radius = 0.45) {
+        for (const c of colliders) {
+          if (x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function triggerReload() {
+        const cur = state.weapons[state.activeSlot];
+        const meta = WEAPONS[cur.key];
+        if (state.reloading || cur.mag >= meta.mag || cur.reserve <= 0) return;
+        state.reloading = true;
+        state.reloadTimer = state.perks.speed ? meta.reload * 0.55 : meta.reload;
+        syncHud();
+      }
+
+      function fireWeapon() {
+        if (!state.running || state.reloading || state.fireCooldown > 0) return;
+        const cur = state.weapons[state.activeSlot];
+        const meta = WEAPONS[cur.key];
+        if (cur.mag <= 0) { triggerReload(); return; }
+
+        cur.mag--;
+        state.fireCooldown = meta.fireRate;
+        state.recoil = 0.14;
+
+        const pellets = meta.pellets || 1;
+        const origin = new THREE.Vector3();
+        camera.getWorldPosition(origin);
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
+
+        for (let i = zombies.length - 1; i >= 0; i--) {
+          const z = zombies[i];
+          const toZ = z.mesh.position.clone().add(new THREE.Vector3(0, 1.3, 0)).sub(origin);
+          const dist = toZ.length();
+          if (dist > 34) continue;
+          const angle = dir.angleTo(toZ.normalize());
+          const hitCone = pellets > 1 ? 0.22 : 0.11;
+          if (angle < hitCone) {
+            const mult = state.doublePtsTimer > 0 ? 2 : 1;
+            const dmg = state.instaKillTimer > 0 ? 9999 : meta.dmg * pellets;
+            z.hp -= dmg;
+            state.points += 10 * mult;
+            if (z.hp <= 0) {
+              const deathPos = z.mesh.position.clone();
+              scene.remove(z.mesh);
+              zombies.splice(i, 1);
+              state.points += 60 * mult;
+              if (Math.random() < 0.16) spawnPowerup(deathPos);
+            }
+          }
+        }
+        if (cur.mag === 0) triggerReload();
+        syncHud();
+      }
+
+      function findNearestInteractable() {
+        let best = null;
+        let bestDist = Infinity;
+        for (const it of interactables) {
+          const d = Math.hypot(yawObj.position.x - it.x, yawObj.position.z - it.z);
+          if (d <= it.radius && d < bestDist) { best = it; bestDist = d; }
+        }
+        return best;
+      }
+
+      // التحكم (كيبورد + ماوس)
+      const keys = {};
+      let firingHeld = false;
+      window.addEventListener("keydown", (e) => {
+        keys[e.code] = true;
+        if (e.code === "KeyR") triggerReload();
+        if (e.code === "KeyQ" && state.weapons[1]) {
+          state.activeSlot = state.activeSlot === 0 ? 1 : 0;
+          state.reloading = false;
+          syncHud();
+        }
+        if (e.code === "KeyE") {
+          const it = findNearestInteractable();
+          if (it) { it.action(); syncHud(); }
+        }
+      });
+      window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+      canvas.addEventListener("mousedown", (e) => {
+        if (!state.running) return;
+        if (document.pointerLockElement !== canvas && !isTouchActive()) {
+          canvas.requestPointerLock?.();
+        }
+        if (e.button === 0) firingHeld = true;
+      });
+      window.addEventListener("mouseup", () => { firingHeld = false; });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!state.running || document.pointerLockElement !== canvas) return;
+        yawObj.rotation.y -= e.movementX * 0.0022 * settings.sens;
+        pitchObj.rotation.x = Math.max(-1.35, Math.min(1.35, pitchObj.rotation.x - e.movementY * 0.0022 * settings.sens));
+      });
+
+      // تحكم اللمس
+      function isTouchActive() {
+        if (settings.touch === "on") return true;
+        if (settings.touch === "off") return false;
+        return "ontouchstart" in window || navigator.maxTouchPoints > 0;
+      }
+
+      const stickZone = document.getElementById("stickZone");
+      const stickKnob = document.getElementById("stickKnob");
+      let stickId = null, stickVec = { x: 0, y: 0 }, lookId = null, lastLook = { x: 0, y: 0 };
+
+      stickZone.addEventListener("touchstart", (e) => {
+        const t = e.changedTouches[0];
+        stickId = t.identifier;
+      }, { passive: true });
+      stickZone.addEventListener("touchmove", (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier !== stickId) continue;
+          const r = stickZone.getBoundingClientRect();
+          const dx = Math.max(-40, Math.min(40, t.clientX - (r.left + r.width / 2)));
+          const dy = Math.max(-40, Math.min(40, t.clientY - (r.top + r.height / 2)));
+          stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+          stickVec.x = dx / 40;
+          stickVec.y = dy / 40;
+        }
+      }, { passive: true });
+      const resetStick = () => { stickId = null; stickVec.x = 0; stickVec.y = 0; stickKnob.style.transform = ""; };
+      stickZone.addEventListener("touchend", resetStick);
+      stickZone.addEventListener("touchcancel", resetStick);
+
+      canvas.addEventListener("touchstart", (e) => {
+        if (!state.running) return;
+        for (const t of e.changedTouches) {
+          if (t.clientX > window.innerWidth * 0.35 && lookId === null) {
+            lookId = t.identifier;
+            lastLook = { x: t.clientX, y: t.clientY };
+          }
+        }
+      }, { passive: true });
+      canvas.addEventListener("touchmove", (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === lookId) {
+            const dx = t.clientX - lastLook.x;
+            const dy = t.clientY - lastLook.y;
+            lastLook = { x: t.clientX, y: t.clientY };
+            yawObj.rotation.y -= dx * 0.0055 * settings.sens;
+            pitchObj.rotation.x = Math.max(-1.35, Math.min(1.35, pitchObj.rotation.x - dy * 0.0055 * settings.sens));
+          }
+        }
+      }, { passive: true });
+      canvas.addEventListener("touchend", (e) => {
+        for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
+      });
+
+      document.getElementById("tFire").addEventListener("touchstart", () => { firingHeld = true; }, { passive: true });
+      document.getElementById("tFire").addEventListener("touchend", () => { firingHeld = false; });
+      document.getElementById("tReload").addEventListener("click", triggerReload);
+      document.getElementById("tUse").addEventListener("click", () => {
+        const it = findNearestInteractable();
+        if (it) { it.action(); syncHud(); }
+      });
+      document.getElementById("tSwap").addEventListener("click", () => {
+        if (state.weapons[1]) {
+          state.activeSlot = state.activeSlot === 0 ? 1 : 0;
+          state.reloading = false;
+          syncHud();
+        }
+      });
+
+      // أزرار الواجهة
+      const settingsModal = document.getElementById("settingsModal");
+      document.getElementById("btnSettings").onclick = () => settingsModal.classList.add("open");
+      document.getElementById("btnCloseSettings").onclick = () => {
+        settings.sens = parseFloat(optSens.value);
+        settings.fov = parseInt(optFov.value, 10);
+        settings.touch = optTouch.value;
+        camera.fov = settings.fov;
+        camera.updateProjectionMatrix();
+        try { localStorage.setItem("potd_settings", JSON.stringify(settings)); } catch (_) {}
+        settingsModal.classList.remove("open");
+        document.getElementById("touchControls").classList.toggle("active", state.running && isTouchActive());
+      };
+
+      function startGame() {
+        zombies.forEach((z) => scene.remove(z.mesh));
+        zombies.length = 0;
+        pickups.forEach((p) => scene.remove(p.mesh));
+        pickups.length = 0;
+
+        state.points = 500;
+        state.maxHp = 100;
+        state.hp = 100;
+        state.perks = { revive: false, jug: false, speed: false, double: false };
+        state.weapons = [{ key: "m1911", mag: 8, reserve: 32 }, null];
+        state.activeSlot = 0;
+        state.doublePtsTimer = 0;
+        state.instaKillTimer = 0;
+        state.reloading = false;
+        yawObj.position.set(-13, 1.65, -13);
+        yawObj.rotation.set(0, 0, 0);
+        pitchObj.rotation.set(0, 0, 0);
+
+        syncPerksHud();
+        pickRandomCharacter();
+        startRound(1);
+
+        document.getElementById("menu").style.display = "none";
+        document.getElementById("gameOver").classList.remove("show");
+        document.getElementById("hud").classList.add("active");
+        document.getElementById("touchControls").classList.toggle("active", isTouchActive());
+        state.running = true;
+        syncHud();
+      }
+
+      document.getElementById("btnStart").onclick = startGame;
+      document.getElementById("btnRestart").onclick = startGame;
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // الحلقة الرئيسية
+      let prevTime = performance.now();
+      function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, (now - prevTime) / 1000);
+        prevTime = now;
+
+        if (state.running) {
+          // حركة اللاعب
+          const moveForward = (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) - (keys["KeyS"] || keys["ArrowDown"] ? 1 : 0) - stickVec.y;
+          const moveRight = (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0) - (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0) + stickVec.x;
+          const speed = 5.4;
+          const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yawObj.rotation.y);
+          const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yawObj.rotation.y);
+          const delta = forward.multiplyScalar(moveForward).add(right.multiplyScalar(moveRight));
+          if (delta.lengthSq() > 0.001) {
+            delta.normalize().multiplyScalar(speed * dt);
+            const nx = yawObj.position.x + delta.x;
+            const nz = yawObj.position.z + delta.z;
+            if (!colliders.some((c) => nx + 0.45 > c.minX && nx - 0.45 < c.maxX && yawObj.position.z + 0.45 > c.minZ && yawObj.position.z - 0.45 < c.maxZ)) {
+              yawObj.position.x = nx;
+            }
+            if (!colliders.some((c) => yawObj.position.x + 0.45 > c.minX && yawObj.position.x - 0.45 < c.maxX && nz + 0.45 > c.minZ && nz - 0.45 < c.maxZ)) {
+              yawObj.position.z = nz;
+            }
+          }
+
+          // مؤقتات السلاح والـ Power-ups
+          state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+          if (state.reloading) {
+            state.reloadTimer -= dt;
+            if (state.reloadTimer <= 0) {
+              const cur = state.weapons[state.activeSlot];
+              const meta = WEAPONS[cur.key];
+              const need = meta.mag - cur.mag;
+              const take = Math.min(need, cur.reserve);
+              cur.mag += take;
+              cur.reserve -= take;
+              state.reloading = false;
+              syncHud();
+            }
+          }
+          if (firingHeld) fireWeapon();
+
+          state.recoil = Math.max(0, state.recoil - dt * 0.75);
+          gunGroup.position.z = -0.34 + state.recoil * 0.45;
+          gunGroup.rotation.x = state.recoil * 0.55;
+
+          if (state.doublePtsTimer > 0) state.doublePtsTimer = Math.max(0, state.doublePtsTimer - dt);
+          if (state.instaKillTimer > 0) state.instaKillTimer = Math.max(0, state.instaKillTimer - dt);
+
+          // ريسبون الزومبي
+          if (state.toSpawn > 0) {
+            state.spawnTimer -= dt;
+            if (state.spawnTimer <= 0 && zombies.length < 18) {
+              spawnZombie();
+              state.toSpawn--;
+              state.spawnTimer = Math.max(0.45, 1.45 - state.round * 0.07);
+            }
+          } else if (zombies.length === 0) {
+            startRound(state.round + 1);
+            showRadio(`الجولة ${state.round}`);
+          }
+
+          // حركة الزومبي والهجوم
+          for (let i = zombies.length - 1; i >= 0; i--) {
+            const z = zombies[i];
+            const toPlayer = new THREE.Vector3(yawObj.position.x - z.mesh.position.x, 0, yawObj.position.z - z.mesh.position.z);
+            const dist = toPlayer.length();
+            if (dist > 1.25) {
+              toPlayer.normalize();
+              z.mesh.position.x += toPlayer.x * z.speed * dt;
+              z.mesh.position.z += toPlayer.z * z.speed * dt;
+              z.mesh.lookAt(yawObj.position.x, 0, yawObj.position.z);
+            } else {
+              z.atkCooldown -= dt;
+              if (z.atkCooldown <= 0) {
+                z.atkCooldown = 1.05;
+                state.hp -= 22;
+                if (state.hp <= 0) {
+                  if (state.perks.revive) {
+                    state.perks.revive = false;
+                    state.hp = state.maxHp;
+                    syncPerksHud();
+                    showRadio("كويك ريفيف أنقذك!");
+                  } else {
+                    state.running = false;
+                    document.exitPointerLock?.();
+                    document.getElementById("overRound").textContent = state.round;
+                    document.getElementById("overPoints").textContent = state.points;
+                    document.getElementById("gameOver").classList.add("show");
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
+          // Power-ups
+          for (let i = pickups.length - 1; i >= 0; i--) {
+            const p = pickups[i];
+            p.mesh.rotation.y += dt * 2.4;
+            p.ttl -= dt;
+            if (Math.hypot(yawObj.position.x - p.mesh.position.x, yawObj.position.z - p.mesh.position.z) < 1.8) {
+              collectPowerup(p);
+              pickups.splice(i, 1);
+            } else if (p.ttl <= 0) {
+              scene.remove(p.mesh);
+              pickups.splice(i, 1);
+            }
+          }
+
+          // رسالة التفاعل
+          const promptBox = document.getElementById("promptBox");
+          const near = findNearestInteractable();
+          const txt = near ? near.getPrompt() : "";
+          if (txt) {
+            promptBox.textContent = txt;
+            promptBox.classList.add("show");
+          } else {
+            promptBox.classList.remove("show");
+          }
+
+          // تجديد صحة تدريجي
+          if (state.hp < state.maxHp && state.hp > 0) {
+            state.hp = Math.min(state.maxHp, state.hp + dt * 3.2);
+          }
+          syncHud();
+        }
+
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
