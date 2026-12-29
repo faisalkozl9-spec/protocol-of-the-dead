@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>بروتوكول الموتى | Protokoll Null</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #0c0e11; font-family: 'Segoe UI', Tahoma, sans-serif; color: #f1f3f5; }
+    #gameCanvas { display: block; width: 100%; height: 100%; }
+
+    /* تنبيه الدم المنخفض */
+    #lowHealthOverlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15;
+      box-shadow: inset 0 0 90px 28px rgba(210, 20, 20, 0);
+      transition: box-shadow 0.2s ease;
+    }
+    #lowHealthOverlay.danger { box-shadow: inset 0 0 95px 34px rgba(220, 25, 25, 0.72); }
+
+    /* ومضة إصابة سريعة */
+    #hitFlash {
+      position: fixed; inset: 0; pointer-events: none; z-index: 16;
+      background: rgba(200, 0, 0, 0); transition: background 0.08s ease;
+    }
+
+    /* القوائم (طابع BO3 الكلاسيكي) */
+    .overlay {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; align-items: center; padding: 6vw;
+      background: radial-gradient(circle at 75% 40%, rgba(45, 50, 42, 0.35), rgba(8, 10, 12, 0.92) 70%);
+    }
+    .menu-col {
+      display: flex; flex-direction: column; gap: 12px; width: 320px; max-width: 85vw; z-index: 2;
+    }
+    .game-title {
+      font-size: clamp(2rem, 4.5vw, 3.3rem); font-weight: 900; letter-spacing: 2px;
+      margin-bottom: 10px; text-shadow: 0 4px 18px rgba(0,0,0,0.85);
+    }
+    .game-sub { font-size: 0.9rem; color: #adb5bd; margin-bottom: 18px; }
+    .menu-btn {
+      background: rgba(20, 24, 28, 0.72); border: 1px solid rgba(255,255,255,0.14);
+      color: #f8f9fa; padding: 13px 18px; font-size: 1.05rem; font-weight: 700;
+      text-align: right; cursor: pointer; border-radius: 4px; transition: 0.15s;
+    }
+    .menu-btn:hover { background: rgba(255,255,255,0.14); transform: translateX(-4px); }
+    .menu-btn.primary {
+      background: linear-gradient(90deg, #ff5f1f, #d9381e); border-color: #ff8c42;
+      box-shadow: 0 0 18px rgba(255, 95, 31, 0.45);
+    }
+    .panel {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      align-items: center; justify-content: center; background: rgba(0,0,0,0.78);
+    }
+    .panel-box {
+      background: #16191d; border: 1px solid #343a40; border-radius: 8px;
+      width: min(92vw, 520px); padding: 20px; max-height: 88vh; overflow-y: auto;
+    }
+    .panel-box h2 { margin-bottom: 14px; color: #ff8c42; }
+    .map-card {
+      border: 1px solid #343a40; padding: 12px; border-radius: 6px; margin-bottom: 10px;
+      background: #1e2227; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .map-card.locked { opacity: 0.5; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 12px 0; gap: 10px; }
+
+    /* واجهة اللعب HUD */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: none; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 12px; height: 12px;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(255,255,255,0.75); border-radius: 50%;
+    }
+    .hud-top-right { position: fixed; top: 14px; right: 16px; text-align: right; font-size: 0.92rem; line-height: 1.5; text-shadow: 0 2px 4px #000; }
+    .hud-top-left { position: fixed; top: 14px; left: 16px; display: flex; gap: 8px; pointer-events: auto; }
+    .hud-bottom-right { position: fixed; bottom: 18px; right: 20px; text-align: right; text-shadow: 0 2px 5px #000; }
+    .points { font-size: 1.6rem; font-weight: 900; color: #ffd43b; }
+    .round-badge { font-size: 1.5rem; font-weight: 900; color: #ff5f1f; }
+    #interactPrompt {
+      position: fixed; bottom: 26%; left: 50%; transform: translateX(-50%);
+      background: rgba(12, 14, 18, 0.85); border: 1px solid #ff8c42;
+      padding: 8px 16px; border-radius: 6px; font-size: 0.95rem; display: none;
+      pointer-events: auto; cursor: pointer;
+    }
+    #toast {
+      position: fixed; top: 16%; left: 50%; transform: translateX(-50%);
+      background: rgba(20, 24, 28, 0.92); border: 1px solid #51cf66; color: #d3f9d8;
+      padding: 8px 18px; border-radius: 6px; font-size: 0.95rem; display: none; z-index: 50;
+    }
+
+    /* أزرار اللمس للجوال */
+    .touch-btn {
+      position: fixed; z-index: 25; pointer-events: auto;
+      background: rgba(25, 29, 34, 0.62); border: 2px solid rgba(255,255,255,0.3);
+      color: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 0.85rem; touch-action: none;
+    }
+    #joyBase {
+      position: fixed; left: 26px; bottom: 26px; width: 112px; height: 112px;
+      border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.22);
+      z-index: 24; pointer-events: auto; touch-action: none;
+    }
+    #joyStick {
+      position: absolute; left: 31px; top: 31px; width: 50px; height: 50px;
+      border-radius: 50%; background: rgba(255, 140, 66, 0.65);
+    }
+    #btnFire { right: 26px; bottom: 88px; width: 76px; height: 76px; background: rgba(220, 60, 30, 0.55); }
+    #btnKnife { right: 112px; bottom: 68px; width: 60px; height: 60px; background: rgba(180, 190, 200, 0.38); }
+    #btnReload { right: 112px; bottom: 142px; width: 54px; height: 54px; }
+    #btnSwap { right: 34px; bottom: 176px; width: 52px; height: 52px; }
+    .small-btn {
+      background: rgba(20,24,28,0.75); border: 1px solid rgba(255,255,255,0.25);
+      color: #fff; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+<div id="lowHealthOverlay"></div>
+<div id="hitFlash"></div>
+<div id="toast"></div>
+
+<!-- المنيو الرئيسي -->
+<div id="mainMenu" class="overlay">
+  <div class="menu-col">
+    <div class="game-title">بروتوكول الموتى</div>
+    <div class="game-sub" id="menuMapLabel">الماب المختار: Protokoll Null</div>
+    <button class="menu-btn primary" id="btnStart">ابدأ الصمود (SOLO GAME)</button>
+    <button class="menu-btn" id="btnMaps">اختيار الماب (Map Selection)</button>
+    <button class="menu-btn" id="btnSettings">الإعدادات (Settings)</button>
+    <button class="menu-btn" id="btnResetProgress">مسح التقدم المحفوظ</button>
+  </div>
+</div>
+
+<!-- اختيار المابات -->
+<div id="mapsPanel" class="panel">
+  <div class="panel-box">
+    <h2>اختيار الماب</h2>
+    <div class="map-card" id="cardMap1">
+      <div>
+        <strong>Protokoll Null</strong>
+        <div style="font-size:0.82rem;color:#adb5bd">مختبر ألماني — شغّل الكهرباء واجمع الفيوز واهرب من الباب الرئيسي.</div>
+      </div>
+      <button class="small-btn" onclick="selectMap('lab')">اختيار</button>
+    </div>
+    <div class="map-card" id="cardMap2">
+      <div>
+        <strong>Bahnhof Ost</strong>
+        <div style="font-size:0.82rem;color:#adb5bd">محطة قطار مهجورة أكبر من الأول — الألغاز الثلاثة تفتح البوابة الحمراء.</div>
+      </div>
+      <button class="small-btn" id="btnPickMap2" onclick="selectMap('station')">اختيار</button>
+    </div>
+    <div class="map-card locked">
+      <div>
+        <strong>الماب الثالث (قريباً)</strong>
+        <div style="font-size:0.82rem;color:#adb5bd">نهاية الفصل الأول — قيد التطوير.</div>
+      </div>
+      <span style="font-size:0.8rem">مقفل</span>
+    </div>
+    <div class="row"><button class="menu-btn" style="width:100%;text-align:center" onclick="closePanels()">رجوع</button></div>
+  </div>
+</div>
+
+<!-- الإعدادات -->
+<div id="settingsPanel" class="panel">
+  <div class="panel-box">
+    <h2>الإعدادات</h2>
+    <div class="row">
+      <label>حساسية النظر</label>
+      <input type="range" id="sensRange" min="0.5" max="2.5" step="0.1" value="1.2" />
+    </div>
+    <div class="row">
+      <label>حجم أزرار اللمس</label>
+      <input type="range" id="btnScaleRange" min="0.7" max="1.4" step="0.05" value="1.0" />
+    </div>
+    <div class="row">
+      <label>مستوى الصوت</label>
+      <input type="range" id="volRange" min="0" max="1" step="0.05" value="0.5" />
+    </div>
+    <div class="row">
+      <label>تلميحات التفاعل</label>
+      <input type="checkbox" id="hintsToggle" checked />
+    </div>
+    <div class="row">
+      <button class="menu-btn" style="width:100%;text-align:center" onclick="saveSettings(); closePanels();">حفظ ورجوع</button>
+    </div>
+  </div>
+</div>
+
+<!-- قائمة الإيقاف -->
+<div id="pausePanel" class="panel">
+  <div class="panel-box">
+    <h2>إيقاف مؤقت</h2>
+    <div class="menu-col" style="width:100%">
+      <button class="menu-btn primary" style="text-align:center" onclick="resumeGame()">متابعة اللعب</button>
+      <button class="menu-btn" style="text-align:center" onclick="openSettings()">الإعدادات</button>
+      <button class="menu-btn" style="text-align:center" onclick="returnToMenu()">العودة للمنيو الرئيسي</button>
+    </div>
+  </div>
+</div>
+
+<!-- واجهة اللعب -->
+<div id="hud">
+  <div id="crosshair"></div>
+  <div class="hud-top-left">
+    <button class="small-btn" id="btnPause">إيقاف</button>
+  </div>
+  <div class="hud-top-right">
+    <div class="round-badge">الجولة <span id="roundVal">1</span></div>
+    <div>الصحة: <span id="hpVal">100</span></div>
+    <div id="objectiveText" style="color:#74c0fc;margin-top:4px;"></div>
+    <div id="perksText" style="color:#ffd43b;font-size:0.8rem;"></div>
+  </div>
+  <div class="hud-bottom-right">
+    <div class="points" id="pointsVal">500</div>
+    <div id="weaponName" style="font-size:0.95rem;color:#dee2e6;">M1911</div>
+    <div id="ammoVal" style="font-size:1.25rem;font-weight:800;">8 / 48</div>
+  </div>
+  <div id="interactPrompt"></div>
+
+  <!-- تحكم الجوال -->
+  <div id="joyBase"><div id="joyStick"></div></div>
+  <div class="touch-btn" id="btnFire">إطلاق</div>
+  <div class="touch-btn" id="btnKnife">سكين</div>
+  <div class="touch-btn" id="btnReload">تلقيم</div>
+  <div class="touch-btn" id="btnSwap">تبديل</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  // ===== الحفظ المحلي =====
+  const STORAGE_KEY = 'protocol_dead_save_v1';
+  const defaultSave = {
+    map2Unlocked: false,
+    selectedMap: 'lab',
+    sens: 1.2,
+    btnScale: 1.0,
+    vol: 0.5,
+    hints: true,
+  };
+  let save = { ...defaultSave, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') };
+  function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); }
+
+  // ===== الصوت البسيط (Web Audio) =====
+  let audioCtx = null;
+  function beep(freq = 200, dur = 0.08, type = 'square', volMul = 1) {
+    if (save.vol <= 0.01) return;
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.value = 0.08 * save.vol * volMul;
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  }
+
+  // ===== بيانات الأسلحة =====
+  const WEAPONS = {
+    m1911:  { id: 'm1911',  name: 'M1911',        dmg: 22, rate: 0.24, mag: 8,  reserve: 56, scale: [1,1,1] },
+    p38:    { id: 'p38',    name: 'Walther P38',  dmg: 20, rate: 0.25, mag: 8,  reserve: 48, scale: [0.95,1,1.08] },
+    mp40:   { id: 'mp40',   name: 'MP40',         dmg: 30, rate: 0.11, mag: 32, reserve: 128, scale: [1.15,1.15,1.5] },
+    m1897:  { id: 'm1897',  name: 'M1897 شوزن',   dmg: 75, rate: 0.65, mag: 6,  reserve: 30, scale: [1.2,1.1,1.8] },
+    stg44:  { id: 'stg44',  name: 'StG 44',       dmg: 48, rate: 0.12, mag: 30, reserve: 150, scale: [1.2,1.2,1.7] },
+    mg42:   { id: 'mg42',   name: 'MG42',         dmg: 52, rate: 0.08, mag: 80, reserve: 240, scale: [1.3,1.25,2.0] },
+    rift04: { id: 'rift04', name: 'Rift-04 بُعدي', dmg: 140, rate: 0.35, mag: 10, reserve: 40, scale: [1.25,1.3,1.55] },
+  };
+  const BOX_POOL = ['mp40', 'm1897', 'stg44', 'mg42', 'rift04'];
+
+  // ===== Three.js الأساس =====
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 160);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.domElement.id = 'gameCanvas';
+  document.body.prepend(renderer.domElement);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ===== اليد والسلاح والسكين =====
+  const weaponRoot = new THREE.Group();
+  camera.add(weaponRoot);
+  scene.add(camera);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99c7a, roughness: 0.75 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.85 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, metalness: 0.65, roughness: 0.35 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.7 });
+
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.072, 0.28, 10), gloveMat);
+  sleeve.rotation.x = Math.PI / 2.2; sleeve.position.set(0, -0.05, 0.14);
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.065, 0.11), skinMat);
+  palm.position.set(0, -0.02, 0.01);
+  weaponRoot.add(sleeve, palm);
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 0.024), skinMat);
+    f.position.set(-0.02, -0.052 - i * 0.018, -0.01);
+    weaponRoot.add(f);
+  }
+
+  const gunGroup = new THREE.Group();
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.07, 0.26), metalMat);
+  receiver.position.set(0, 0.05, -0.14);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.12, 0.06), woodMat);
+  grip.rotation.x = 0.25; grip.position.set(0, -0.02, -0.02);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 8), metalMat);
+  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.065, -0.31);
+  const muzzle = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055, 0.16, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffc86b, transparent: true, opacity: 0 })
+  );
+  muzzle.rotation.x = -Math.PI / 2; muzzle.position.set(0, 0.065, -0.44);
+  gunGroup.add(receiver, grip, barrel, muzzle);
+  weaponRoot.add(gunGroup);
+
+  const knifeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.018, 0.045, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 0.85, roughness: 0.2 })
+  );
+  knifeMesh.visible = false;
+  weaponRoot.add(knifeMesh);
+  weaponRoot.position.set(0.26, -0.24, -0.36);
+
+  // ===== مساعدات بناء البيئة =====
+  function makeWallTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = save.selectedMap === 'lab' ? '#d4d8dc' : '#4f5459';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 600; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  function makeFloorTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = save.selectedMap === 'lab' ? '#6c757d' : '#3a3f44';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 4;
+    ctx.strokeRect(0, 0, 128, 128); ctx.strokeRect(128, 128, 128, 128);
+    for (let i = 0; i < 400; i++) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.08})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); return t;
+  }
+  function createWallWeaponPlaque(weaponName, silhouette) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#1b1e22'; ctx.fillRect(0, 0, 512, 256);
+    ctx.strokeStyle = '#868e96'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, 492, 236);
+    ctx.fillStyle = '#f1f3f5'; ctx.beginPath();
+    if (silhouette === 'm1897') { ctx.rect(60, 105, 340, 26); ctx.rect(60, 128, 120, 36); }
+    else if (silhouette === 'p38' || silhouette === 'm1911') { ctx.rect(170, 96, 175, 34); ctx.rect(175, 128, 48, 72); }
+    else { ctx.rect(90, 102, 285, 34); ctx.rect(250, 136, 24, 62); ctx.rect(70, 112, 36, 56); }
+    ctx.fill();
+    ctx.fillStyle = '#ffa94d'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(weaponName, 256, 232);
+    const tex = new THREE.CanvasTexture(c);
+    return new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), new THREE.MeshBasicMaterial({ map: tex }));
+  }
+  function createMysteryBoxMesh() {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 1.15), new THREE.MeshStandardMaterial({ color: 0x3b332b, roughness: 0.75 }));
+    base.position.y = 0.36;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.2, 1.2), new THREE.MeshStandardMaterial({ color: 0x8f6d2d, metalness: 0.65, roughness: 0.4 }));
+    lid.position.y = 0.82;
+    g.add(base, lid);
+    return g;
+  }
+
+  // ===== حالة اللعبة =====
+  let mapGroup = new THREE.Group(); scene.add(mapGroup);
+  let colliders = [];
+  let doors = [];
+  let interactables = [];
+  let spawners = [];
+  let zombies = [];
+  let unlockedZones = new Set([0]);
+  let powerOn = false;
+  let fusesCollected = 0;
+  let puzzlesSolved = 0;
+  let running = false;
+  let paused = false;
+  let activePrompt = null;
+
+  let player = { x: 0, z: 0, y: 1.65, yaw: 0, pitch: 0, hp: 100, maxHp: 100, points: 500 };
+  let perks = { quick: false, jugg: false, speed: false, double: false };
+  let inventory = [{ ...WEAPONS.m1911, ammo: 8, res: 56 }];
+  let slot = 0;
+  let round = 1, zombiesToSpawn = 5, spawnTimer = 0;
+  let fireCd = 0, reloadTimer = 0, recoil = 0, flashTimer = 0, slashTimer = 0, knifeCd = 0, bobPhase = 0;
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.style.display = 'block';
+    clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 2800);
+  }
+
+  function addWall(x, z, w, d, h = 4, mat) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, h / 2, z);
+    mapGroup.add(m);
+    const box = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
+    colliders.push(box);
+    return { mesh: m, box };
+  }
+
+  function addDoor(x, z, w, d, cost, zoneId, requiresPower = false, label = '') {
+    const color = requiresPower ? 0xc92a2a : 0x5c3a21;
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, d), mat);
+    mesh.position.set(x, 1.6, z);
+    mapGroup.add(mesh);
+    const box = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
+    colliders.push(box);
+    const door = { x, z, w, d, cost, zoneId, requiresPower, mesh, box, opened: false, label };
+    doors.push(door);
+    return door;
+  }
+
+  function addPerk(x, z, id, name, colorHex, cost) {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 2.2, 0.9),
+      new THREE.MeshStandardMaterial({ color: colorHex, transparent: true, opacity: 0.85, roughness: 0.2 })
+    );
+    m.position.set(x, 1.1, z);
+    mapGroup.add(m);
+    interactables.push({ x, z, type: 'perk', id, name, cost, mesh: m });
+  }
+
+  function addWallWeapon(x, z, rotY, weaponId, cost) {
+    const w = WEAPONS[weaponId];
+    const plaque = createWallWeaponPlaque(w.name, weaponId);
+    plaque.position.set(x, 1.65, z);
+    plaque.rotation.y = rotY;
+    mapGroup.add(plaque);
+    interactables.push({ x, z, type: 'wallgun', weaponId, name: w.name, cost });
+  }
+
+  function addMysteryBox(x, z) {
+    const box = createMysteryBoxMesh();
+    box.position.set(x, 0, z);
+    mapGroup.add(box);
+    interactables.push({ x, z, type: 'box', name: 'الصندوق العشوائي', cost: 950 });
+  }
+
+  // ===== بناء الماب الأول أو الثاني (بأبواب مفتوحة بدون جدران خلفها) =====
+  function buildMap(mapId) {
+    while (mapGroup.children.length) mapGroup.remove(mapGroup.children[0]);
+    colliders = []; doors = []; interactables = []; spawners = []; zombies = [];
+    unlockedZones = new Set([0]);
+    powerOn = false; fusesCollected = 0; puzzlesSolved = 0;
+    perks = { quick: false, jugg: false, speed: false, double: false };
+    inventory = [{ ...WEAPONS.m1911, ammo: WEAPONS.m1911.mag, res: WEAPONS.m1911.reserve }];
+    slot = 0; round = 1; zombiesToSpawn = 5; spawnTimer = 0;
+    player.hp = 100; player.maxHp = 100; player.points = 500;
+    weaponRoot.rotation.set(0,0,0);
+    gunGroup.scale.set(1,1,1);
+
+    // إزالة أي إضاءة سابقة
+    scene.children.filter(o => o.isLight).forEach(l => scene.remove(l));
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: makeWallTexture(), roughness: 0.85 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.9 });
+
+    if (mapId === 'lab') {
+      // إضاءة مختبر ألماني دافئة وواضحة
+      scene.background = new THREE.Color(0x2a2d30);
+      scene.add(new THREE.HemisphereLight(0xfff4d6, 0x3b4045, 1.05));
+      const dl = new THREE.DirectionalLight(0xfff1c9, 0.7); dl.position.set(10, 18, 8); scene.add(dl);
+
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(36, 28), floorMat);
+      floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0); mapGroup.add(floor);
+
+      // الجدران الخارجية
+      addWall(0, -14, 36, 0.8, 4, wallMat);
+      addWall(0, 14, 36, 0.8, 4, wallMat);
+      addWall(-18, 0, 0.8, 28, 4, wallMat);
+      addWall(18, 0, 0.8, 28, 4, wallMat);
+
+      // جدران داخلية مقسمة بفتحات أبواب حقيقية (بدون جدار خلف الباب!)
+      addWall(-8, -3, 12, 0.7, 4, wallMat); // يسار-أعلى
+      addDoor(0, -3, 4, 0.7, 500, 1, false, 'فتح باب الممر (500)');
+      addWall(10, -3, 16, 0.7, 4, wallMat); // يمين-أعلى
+
+      addWall(-2, 5, 0.7, 10, 4, wallMat);
+      addDoor(-2, 12, 0.7, 4, 750, 2, false, 'فتح غرفة الجهاز (750)');
+
+      // نقطة البداية
+      player.x = -10; player.z = -9; player.yaw = -Math.PI / 2;
+      addPerk(-14, -12, 'quick', 'Quick Revive', 0x339af0, 500);
+      addWallWeapon(-10, -13.4, 0, 'mp40', 1000);
+      addMysteryBox(8, -10);
+      addPerk(14, -12, 'jugg', 'Juggernog', 0xe03131, 2500);
+      addPerk(14, 2, 'speed', 'Speed Cola', 0x2f9e44, 3000);
+      addPerk(14, 11, 'double', 'Double Tap', 0xf08c00, 2000);
+
+      // الكهرباء والفيوز والباب الرئيسي
+      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.6), new THREE.MeshStandardMaterial({ color: 0xffd43b }));
+      pMesh.position.set(16.8, 1.4, -7); mapGroup.add(pMesh);
+      interactables.push({ x: 16.5, z: -7, type: 'power', name: 'مكبس الكهرباء' });
+
+      [[4, 2], [-10, 2], [9, 10]].forEach(([fx, fz], i) => {
+        const fm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 8), new THREE.MeshStandardMaterial({ color: 0x51cf66, emissive: 0x2b8a3e }));
+        fm.position.set(fx, 1.1, fz); mapGroup.add(fm);
+        interactables.push({ x: fx, z: fz, type: 'fuse', name: 'فيوز #' + (i+1), mesh: fm });
+      });
+
+      const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 0.6), new THREE.MeshStandardMaterial({ color: 0x2b8a3e, emissive: 0x1b5e20 }));
+      exitDoor.position.set(-14, 1.6, 13.4); mapGroup.add(exitDoor);
+      interactables.push({ x: -14, z: 12.6, type: 'exit_lab', name: 'الباب الرئيسي للمختبر (خلف جهاز الأبعاد)' });
+
+      // نقاط رسبون الزومبي مربوطة بالغرف المفتوحة فقط
+      spawners = [
+        { x: -15, z: -6, zone: 0 }, { x: -4, z: -12, zone: 0 },
+        { x: 6, z: -12, zone: 1 }, { x: 15, z: -2, zone: 1 },
+        { x: -12, z: 8, zone: 2 }, { x: 4, z: 11, zone: 2 },
+      ];
+    } else {
+      // الماب الثاني: Bahnhof Ost (أكبر + إضاءة واضحة)
+      scene.background = new THREE.Color(0x20242a);
+      scene.add(new THREE.HemisphereLight(0xffe8c2, 0x2c3238, 0.95));
+      const dl = new THREE.DirectionalLight(0xffd8a8, 0.75); dl.position.set(-14, 22, 10); scene.add(dl);
+
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(52, 40), floorMat);
+      floor.rotation.x = -Math.PI / 2; mapGroup.add(floor);
+
+      // جدران المحطة
+      addWall(0, -20, 52, 0.8, 5, wallMat);
+      addWall(0, 20, 52, 0.8, 5, wallMat);
+      addWall(-26, 0, 0.8, 40, 5, wallMat);
+      addWall(26, 0, 0.8, 40, 5, wallMat);
+
+      // قضبان القطار (زخرفة واضحة وسط المحطة)
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+      [-4, 4].forEach(rz => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(50, 0.14, 1.4), railMat);
+        rail.position.set(0, 0.07, rz); mapGroup.add(rail);
+      });
+
+      // جدار فاصل بباب كهرباء أحمر
+      addWall(-10, -8, 28, 0.7, 4, wallMat);
+      addDoor(8, -8, 4.5, 0.7, 0, 1, true, 'الباب الأحمر (يتطلب الكهرباء)');
+      addWall(18, -8, 16, 0.7, 4, wallMat);
+
+      // نقطة البداية قرب كويك ريفيف + سلاح مساعد
+      player.x = -18; player.z = -14; player.yaw = -Math.PI / 2;
+      addPerk(-22, -16, 'quick', 'Quick Revive', 0x339af0, 500);
+      addWallWeapon(-18, -19.4, 0, 'p38', 500); // سلاح البداية المساعد
+      addPerk(22, -16, 'jugg', 'Juggernog', 0xe03131, 2500);
+      addPerk(-10, 0, 'speed', 'Speed Cola', 0x2f9e44, 3000);
+      addPerk(12, 0, 'double', 'Double Tap', 0xf08c00, 2000);
+      addMysteryBox(0, 0);
+
+      // مكبس الكهرباء
+      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.6), new THREE.MeshStandardMaterial({ color: 0xffd43b }));
+      pMesh.position.set(24.8, 1.4, -12); mapGroup.add(pMesh);
+      interactables.push({ x: 24, z: -12, type: 'power', name: 'مكبس الكهرباء' });
+
+      // الألغاز الثلاثة لفتح البوابة الحمراء النهائية
+      [[-20, 14], [0, 14], [20, 14]].forEach(([px, pz], i) => {
+        const pm = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshStandardMaterial({ color: 0x38d9a9, emissive: 0x0ca678 }));
+        pm.position.set(px, 1.3, pz); mapGroup.add(pm);
+        interactables.push({ x: px, z: pz, type: 'puzzle', name: 'لغز الطاقة #' + (i+1), mesh: pm });
+      });
+
+      const redGate = new THREE.Mesh(new THREE.BoxGeometry(4, 3.6, 0.7), new THREE.MeshStandardMaterial({ color: 0xc92a2a, emissive: 0x5c0000 }));
+      redGate.position.set(20, 1.8, 19.2); mapGroup.add(redGate);
+      interactables.push({ x: 20, z: 18.2, type: 'exit_station', name: 'البوابة النهائية الحمراء' });
+
+      spawners = [
+        { x: -22, z: -10, zone: 0 }, { x: 0, z: -17, zone: 0 },
+        { x: -18, z: 10, zone: 1 }, { x: 16, z: 10, zone: 1 }, { x: 0, z: 16, zone: 1 },
+      ];
+    }
+    updateHUD();
+  }
+
+  // ===== التصادم =====
+  function resolveCollisions(x, z, r = 0.45) {
+    let nx = x, nz = z;
+    for (const c of colliders) {
+      const closestX = Math.max(c.minX, Math.min(nx, c.maxX));
+      const closestZ = Math.max(c.minZ, Math.min(nz, c.maxZ));
+      const dx = nx - closestX, dz = nz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < r * r) {
+        const d = Math.sqrt(distSq) || 0.001;
+        nx += (dx / d) * (r - d);
+        nz += (dz / d) * (r - d);
+      }
+    }
+    return { x: nx, z: nz };
+  }
+
+  // ===== الزومبي =====
+  function spawnZombie() {
+    const valid = spawners.filter(s => unlockedZones.has(s.zone));
+    if (!valid.length) return;
+    const s = valid[Math.floor(Math.random() * valid.length)];
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.15, 0.38), new THREE.MeshStandardMaterial({ color: 0x3b4d3b }));
+    body.position.y = 1.15;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshStandardMaterial({ color: 0x6b8c6b }));
+    head.position.y = 1.96;
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.18), new THREE.MeshStandardMaterial({ color: 0x5c7a5c }));
+    armL.position.set(-0.44, 1.35, 0.3); armL.rotation.x = -Math.PI / 2.3;
+    const armR = armL.clone(); armR.position.x = 0.44;
+    g.add(body, head, armL, armR);
+    g.position.set(s.x, 0, s.z);
+    scene.add(g); mapGroup.add(g);
+    const maxHp = 20 + round * 14;
+    zombies.push({ mesh: g, body, hp: maxHp, maxHp, x: s.x, z: s.z, atkCd: 0, flash: 0 });
+  }
+
+  // ===== القتال والسكين =====
+  function damageZombie(z, dmg, isKnife = false) {
+    z.hp -= dmg; z.flash = 0.1; z.body.material.color.setHex(0xffffff);
+    player.points += 10;
+    if (z.hp <= 0) {
+      mapGroup.remove(z.mesh);
+      zombies = zombies.filter(item => item !== z);
+      player.points += isKnife ? 130 : 60;
+      beep(140, 0.08, 'sawtooth', 0.6);
+    }
+  }
+
+  function shoot() {
+    const w = inventory[slot];
+    if (!w || fireCd > 0 || reloadTimer > 0) return;
+    if (w.ammo <= 0) { reload(); return; }
+    w.ammo--;
+    fireCd = perks.double ? w.rate * 0.72 : w.rate;
+    recoil = 0.11; flashTimer = 0.055;
+    beep(w.id === 'm1897' ? 110 : 280, 0.07, 'square', 0.9);
+
+    const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+    let best = null, bestDist = 42;
+    for (const z of zombies) {
+      const toZ = new THREE.Vector3(z.x - player.x, 1.3 - player.y, z.z - player.z);
+      const d = toZ.length();
+      if (d < bestDist && toZ.normalize().dot(dir) > 0.94) { best = z; bestDist = d; }
+    }
+    if (best) damageZombie(best, perks.double ? w.dmg * 1.45 : w.dmg);
+    updateHUD();
+  }
+
+  function reload() {
+    const w = inventory[slot];
+    if (!w || reloadTimer > 0 || w.ammo >= w.mag || w.res <= 0) return;
+    reloadTimer = perks.speed ? 0.6 : 1.15;
+    beep(420, 0.06, 'triangle', 0.5);
+  }
+
+  function knifeSlash() {
+    if (knifeCd > 0 || !running || paused) return;
+    knifeCd = 0.45; slashTimer = 0.24; knifeMesh.visible = true;
+    beep(520, 0.06, 'sine', 0.5);
+    const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+    for (const z of [...zombies]) {
+      const dx = z.x - player.x, dz = z.z - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 2.6) {
+        // قوة السكين حسب الجولة (1=شخط، 2=شخطتين، 3=3 شخطات...)
+        const hitsToKill = Math.max(1, round);
+        damageZombie(z, Math.ceil(z.maxHp / hitsToKill), true);
+        break;
+      }
+    }
+    updateHUD();
+  }
+
+  function swapWeapon() {
+    if (inventory.length < 2) return;
+    slot = (slot + 1) % inventory.length;
+    const [sx, sy, sz] = inventory[slot].scale || [1,1,1];
+    gunGroup.scale.set(sx, sy, sz);
+    reloadTimer = 0;
+    updateHUD();
+  }
+
+  // ===== التفاعل =====
+  function checkInteract() {
+    activePrompt = null;
+    if (!save.hints) { document.getElementById('interactPrompt').style.display = 'none'; return; }
+    for (const d of doors) {
+      if (!d.opened && Math.hypot(d.x - player.x, d.z - player.z) < 3.4) {
+        activePrompt = { kind: 'door', ref: d, text: d.label || `فتح الباب (${d.cost})` }; break;
+      }
+    }
+    if (!activePrompt) {
+      for (const it of interactables) {
+        if (Math.hypot(it.x - player.x, it.z - player.z) < 2.8) {
+          if (it.type === 'perk') activePrompt = { kind: 'it', ref: it, text: `شراء ${it.name} (${it.cost})` };
+          if (it.type === 'wallgun') activePrompt = { kind: 'it', ref: it, text: `شراء ${it.name} (${it.cost})` };
+          if (it.type === 'box') activePrompt = { kind: 'it', ref: it, text: `الصندوق العشوائي (${it.cost})` };
+          if (it.type === 'power' && !powerOn) activePrompt = { kind: 'it', ref: it, text: 'تشغيل الكهرباء' };
+          if (it.type === 'fuse') activePrompt = { kind: 'it', ref: it, text: `أخذ ${it.name}` };
+          if (it.type === 'puzzle') activePrompt = { kind: 'it', ref: it, text: `حل ${it.name}` };
+          if (it.type === 'exit_lab') activePrompt = { kind: 'it', ref: it, text: 'الخروج من الباب الرئيسي' };
+          if (it.type === 'exit_station') activePrompt = { kind: 'it', ref: it, text: 'فتح البوابة النهائية الحمراء' };
+          if (activePrompt) break;
+        }
+      }
+    }
+    const el = document.getElementById('interactPrompt');
+    if (activePrompt) { el.textContent = '[E] ' + activePrompt.text; el.style.display = 'block'; }
+    else el.style.display = 'none';
+  }
+
+  function doInteract() {
+    if (!activePrompt) return;
+    if (activePrompt.kind === 'door') {
+      const d = activePrompt.ref;
+      if (d.requiresPower && !powerOn) { showToast('يجب تشغيل الكهرباء أولاً!'); return; }
+      if (player.points < d.cost) { showToast('نقاط غير كافية!'); return; }
+      player.points -= d.cost; d.opened = true; d.mesh.visible = false; mapGroup.remove(d.mesh);
+      const idx = colliders.indexOf(d.box); if (idx !== -1) colliders.splice(idx, 1);
+      unlockedZones.add(d.zoneId);
+      showToast('تم فتح الباب!');
+    } else {
+      const it = activePrompt.ref;
+      if (it.type === 'power') {
+        powerOn = true; showToast('تم تشغيل الكهرباء! العصيرات أصبحت مفعّلة.');
+        beep(660, 0.2, 'triangle', 1);
+      } else if (it.type === 'perk') {
+        if (it.id !== 'quick' && !powerOn) { showToast('شغّل الكهرباء أولاً لتفعيل الماكينة!'); return; }
+        if (perks[it.id] || player.points < it.cost) { showToast('لا يمكن الشراء الآن'); return; }
+        player.points -= it.cost; perks[it.id] = true;
+        if (it.id === 'jugg') { player.maxHp = 200; player.hp = 200; }
+        showToast('تم تفعيل ' + it.name);
+      } else if (it.type === 'wallgun') {
+        if (player.points < it.cost) { showToast('نقاط غير كافية'); return; }
+        player.points -= it.cost;
+        const w = WEAPONS[it.weaponId];
+        if (inventory.length < 2) { inventory.push({ ...w, ammo: w.mag, res: w.reserve }); slot = 1; }
+        else inventory[slot] = { ...w, ammo: w.mag, res: w.reserve };
+        gunGroup.scale.set(...w.scale);
+        showToast('حصلت على ' + w.name);
+      } else if (it.type === 'box') {
+        if (player.points < it.cost) { showToast('نقاط غير كافية'); return; }
+        player.points -= it.cost;
+        const rid = BOX_POOL[Math.floor(Math.random() * BOX_POOL.length)];
+        const w = WEAPONS[rid];
+        if (inventory.length < 2) { inventory.push({ ...w, ammo: w.mag, res: w.reserve }); slot = 1; }
+        else inventory[slot] = { ...w, ammo: w.mag, res: w.reserve };
+        gunGroup.scale.set(...w.scale);
+        showToast('الصندوق أعطاك: ' + w.name);
+      } else if (it.type === 'fuse') {
+        fusesCollected++; mapGroup.remove(it.mesh);
+        interactables = interactables.filter(x => x !== it);
+        showToast(`جمعت فيوز (${fusesCollected}/3)`);
+      } else if (it.type === 'puzzle') {
+        puzzlesSolved++; mapGroup.remove(it.mesh);
+        interactables = interactables.filter(x => x !== it);
+        showToast(`تم حل اللغز (${puzzlesSolved}/3)`);
+      } else if (it.type === 'exit_lab') {
+        if (!powerOn || fusesCollected < 3) { showToast('شغّل الكهرباء واجمع 3 فيوز أولاً!'); return; }
+        save.map2Unlocked = true; persist();
+        showToast('تم فتح الماب الثاني (Bahnhof Ost) في المنيو الرئيسي! يمكنك الاستمرار أو الخروج.');
+      } else if (it.type === 'exit_station') {
+        if (puzzlesSolved < 3) { showToast('حل الألغاز الثلاثة لفتح البوابة الحمراء!'); return; }
+        showToast('أتممت Bahnhof Ost! الماب الثالث قيد التطوير.');
+      }
+    }
+    updateHUD();
+  }
+
+  function updateHUD() {
+    document.getElementById('roundVal').textContent = round;
+    document.getElementById('hpVal').textContent = Math.max(0, Math.floor(player.hp));
+    document.getElementById('pointsVal').textContent = player.points;
+    const w = inventory[slot];
+    document.getElementById('weaponName').textContent = w ? w.name : '';
+    document.getElementById('ammoVal').textContent = w ? `${w.ammo} / ${w.res}` : '';
+    const pList = Object.entries(perks).filter(([,v]) => v).map(([k]) => k).join(' • ');
+    document.getElementById('perksText').textContent = pList ? 'العصيرات: ' + pList : '';
+    document.getElementById('objectiveText').textContent = save.selectedMap === 'lab'
+      ? `الكهرباء: ${powerOn ? '✓' : '✗'} | الفيوز: ${fusesCollected}/3`
+      : `الكهرباء: ${powerOn ? '✓' : '✗'} | الألغاز: ${puzzlesSolved}/3`;
+    document.getElementById('lowHealthOverlay').classList.toggle('danger', player.hp <= 40);
+  }
+
+  // ===== التحكم (كيبورد + لمس) =====
+  const keys = {};
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'KeyE') doInteract();
+    if (e.code === 'KeyR') reload();
+    if (e.code === 'KeyV') knifeSlash();
+    if (e.code === 'KeyQ') swapWeapon();
+    if (e.code === 'Escape' && running) paused ? resumeGame() : pauseGame();
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  let joyVec = { x: 0, y: 0 }, joyId = null, lookId = null, lastLook = { x: 0, y: 0 };
+  const joyBase = document.getElementById('joyBase'), joyStick = document.getElementById('joyStick');
+  joyBase.addEventListener('touchstart', e => { joyId = e.changedTouches[0].identifier; });
+  joyBase.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier !== joyId) continue;
+      const r = joyBase.getBoundingClientRect();
+      let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+      const dist = Math.hypot(dx, dy), max = 38;
+      if (dist > max) { dx = dx / dist * max; dy = dy / dist * max; }
+      joyVec = { x: dx / max, y: dy / max };
+      joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
+  }, { passive: false });
+  joyBase.addEventListener('touchend', () => { joyId = null; joyVec = { x: 0, y: 0 }; joyStick.style.transform = 'none'; });
+
+  renderer.domElement.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    if (t.clientX > window.innerWidth * 0.4) { lookId = t.identifier; lastLook = { x: t.clientX, y: t.clientY }; }
+  });
+  renderer.domElement.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== lookId) continue;
+      player.yaw -= (t.clientX - lastLook.x) * 0.004 * save.sens;
+      player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - (t.clientY - lastLook.y) * 0.003 * save.sens));
+      lastLook = { x: t.clientX, y: t.clientY };
+    }
+  });
+  renderer.domElement.addEventListener('touchend', () => { lookId = null; });
+
+  document.getElementById('btnFire').addEventListener('touchstart', e => { e.preventDefault(); shoot(); });
+  document.getElementById('btnFire').addEventListener('mousedown', () => shoot());
+  document.getElementById('btnKnife').addEventListener('touchstart', e => { e.preventDefault(); knifeSlash(); });
+  document.getElementById('btnKnife').addEventListener('mousedown', () => knifeSlash());
+  document.getElementById('btnReload').addEventListener('touchstart', e => { e.preventDefault(); reload(); });
+  document.getElementById('btnReload').addEventListener('mousedown', () => reload());
+  document.getElementById('btnSwap').addEventListener('touchstart', e => { e.preventDefault(); swapWeapon(); });
+  document.getElementById('btnSwap').addEventListener('mousedown', () => swapWeapon());
+  document.getElementById('interactPrompt').addEventListener('click', () => doInteract());
+  document.getElementById('btnPause').addEventListener('click', () => pauseGame());
+
+  // ===== القوائم والإعدادات =====
+  function syncMenu() {
+    document.getElementById('menuMapLabel').textContent = 'الماب المختار: ' + (save.selectedMap === 'lab' ? 'Protokoll Null' : 'Bahnhof Ost');
+    const c2 = document.getElementById('cardMap2'), b2 = document.getElementById('btnPickMap2');
+    c2.classList.toggle('locked', !save.map2Unlocked);
+    b2.disabled = !save.map2Unlocked;
+    b2.textContent = save.map2Unlocked ? 'اختيار' : 'مقفل';
+    document.getElementById('sensRange').value = save.sens;
+    document.getElementById('btnScaleRange').value = save.btnScale;
+    document.getElementById('volRange').value = save.vol;
+    document.getElementById('hintsToggle').checked = save.hints;
+    document.querySelectorAll('.touch-btn').forEach(b => b.style.transform = `scale(${save.btnScale})`);
+  }
+  window.closePanels = () => { document.querySelectorAll('.panel').forEach(p => p.style.display = 'none'); };
+  window.openSettings = () => { closePanels(); document.getElementById('settingsPanel').style.display = 'flex'; };
+  window.saveSettings = () => {
+    save.sens = parseFloat(document.getElementById('sensRange').value);
+    save.btnScale = parseFloat(document.getElementById('btnScaleRange').value);
+    save.vol = parseFloat(document.getElementById('volRange').value);
+    save.hints = document.getElementById('hintsToggle').checked;
+    persist(); syncMenu();
+  };
+  window.selectMap = (id) => {
+    if (id === 'station' && !save.map2Unlocked) return;
+    save.selectedMap = id; persist(); syncMenu(); closePanels();
+  };
+  window.pauseGame = () => { paused = true; document.getElementById('pausePanel').style.display = 'flex'; };
+  window.resumeGame = () => { paused = false; closePanels(); };
+  window.returnToMenu = () => {
+    running = false; paused = false; closePanels();
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('mainMenu').style.display = 'flex';
+    syncMenu();
+  };
+  document.getElementById('btnStart').onclick = () => {
+    document.getElementById('mainMenu').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    buildMap(save.selectedMap);
+    running = true; paused = false;
+  };
+  document.getElementById('btnMaps').onclick = () => { syncMenu(); document.getElementById('mapsPanel').style.display = 'flex'; };
+  document.getElementById('btnSettings').onclick = () => openSettings();
+  document.getElementById('btnResetProgress').onclick = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    save = { ...defaultSave }; syncMenu();
+    showToast('تم مسح التقدم المحفوظ.');
+  };
+
+  // ===== حلقة اللعب الرئيسية =====
+  let lastT = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+
+    if (running && !paused) {
+      fireCd = Math.max(0, fireCd - dt);
+      knifeCd = Math.max(0, knifeCd - dt);
+      recoil = Math.max(0, recoil - dt * 0.9);
+      flashTimer = Math.max(0, flashTimer - dt);
+      muzzle.material.opacity = flashTimer > 0 ? 0.95 : 0;
+
+      if (reloadTimer > 0) {
+        reloadTimer -= dt;
+        if (reloadTimer <= 0) {
+          const w = inventory[slot];
+          const take = Math.min(w.mag - w.ammo, w.res);
+          w.ammo += take; w.res -= take;
+          updateHUD();
+        }
+      }
+
+      // حركة اللاعب
+      let mx = joyVec.x, mz = joyVec.y;
+      if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+      const spd = 6.2;
+      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      const res = resolveCollisions(player.x + (fx * -mz + rx * mx) * spd * dt, player.z + (fz * -mz + rz * mx) * spd * dt);
+      player.x = res.x; player.z = res.z;
+
+      if (Math.hypot(mx, mz) > 0.1) bobPhase += dt * 9;
+      camera.position.set(player.x, player.y, player.z);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(player.pitch, player.yaw, 0);
+
+      // أنيميشن اليد والسلاح والسكين
+      const drop = reloadTimer > 0 ? Math.sin(reloadTimer * 3) * 0.18 : 0;
+      weaponRoot.position.set(0.26 + Math.cos(bobPhase * 0.5) * 0.012, -0.24 - Math.abs(Math.sin(bobPhase)) * 0.012 - drop, -0.36 + recoil);
+      weaponRoot.rotation.x = recoil * 1.4;
+      if (slashTimer > 0) {
+        slashTimer = Math.max(0, slashTimer - dt);
+        const t = 1 - slashTimer / 0.24;
+        knifeMesh.position.set(0.28 - t * 0.5, -0.05 + Math.sin(t * Math.PI) * 0.1, -0.34 - t * 0.25);
+        knifeMesh.rotation.set(0.2, -0.6 + t * 1.6, -0.8 * t);
+        if (slashTimer === 0) knifeMesh.visible = false;
+      }
+
+      // الرسبون والموجات
+      if (zombiesToSpawn > 0) {
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) { spawnZombie(); zombiesToSpawn--; spawnTimer = Math.max(0.8, 2.2 - round * 0.12); }
+      } else if (zombies.length === 0) {
+        round++; zombiesToSpawn = 4 + round * 3;
+        showToast('الجولة ' + round);
+        updateHUD();
+      }
+
+      // حركة وهجوم الزومبي
+      for (const z of zombies) {
+        const dx = player.x - z.x, dz = player.z - z.z;
+        const d = Math.hypot(dx, dz) || 0.01;
+        const zSpd = 1.9 + round * 0.18;
+        if (d > 1.3) {
+          z.x += (dx / d) * zSpd * dt; z.z += (dz / d) * zSpd * dt;
+          z.mesh.position.set(z.x, 0, z.z);
+          z.mesh.lookAt(player.x, 0, player.z);
+        } else {
+          z.atkCd -= dt;
+          if (z.atkCd <= 0) {
+            z.atkCd = 1.05;
+            player.hp -= 28;
+            const hf = document.getElementById('hitFlash');
+            hf.style.background = 'rgba(200,0,0,0.35)';
+            setTimeout(() => hf.style.background = 'rgba(200,0,0,0)', 90);
+            updateHUD();
+            if (player.hp <= 0) {
+              if (perks.quick) { perks.quick = false; player.hp = player.maxHp; showToast('Quick Revive أنقذك!'); }
+              else { showToast('انتهت الجولة! عدت للمنيو.'); returnToMenu(); }
+            }
+          }
+        }
+        if (z.flash > 0) { z.flash -= dt; if (z.flash <= 0) z.body.material.color.setHex(0x3b4d3b); }
+      }
+      checkInteract();
+    } else {
+      // عرض خلفية المنيو
+      const t = now * 0.0002;
+      camera.position.set(Math.sin(t) * 6, 3.2, Math.cos(t) * 6);
+      camera.lookAt(0, 1.5, 0);
+    }
+    renderer.render(scene, camera);
+  }
+
+  syncMenu();
+  buildMap(save.selectedMap);
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
