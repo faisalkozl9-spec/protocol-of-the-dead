@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>3D Pistol Animation Test</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #8bb5d9; font-family: system-ui, -apple-system, sans-serif; color: #fff;
+  }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+
+  /* Minimal Crosshair */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; width: 20px; height: 20px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 10;
+  }
+  #crosshair span { position: absolute; background: rgba(255,255,255,0.85); box-shadow: 0 0 2px rgba(0,0,0,0.6); }
+  .ch-t { top: 0; left: 9px; width: 2px; height: 5px; }
+  .ch-b { bottom: 0; left: 9px; width: 2px; height: 5px; }
+  .ch-l { left: 0; top: 9px; width: 5px; height: 2px; }
+  .ch-r { right: 0; top: 9px; width: 5px; height: 2px; }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+  .interactive { pointer-events: auto; }
+
+  /* Joystick */
+  #joy-zone {
+    position: absolute; bottom: 22px; left: 22px; width: 112px; height: 112px;
+    border-radius: 50%; background: rgba(0,0,0,0.22); border: 2px solid rgba(255,255,255,0.35);
+    touch-action: none;
+  }
+  #joy-knob {
+    position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; border-radius: 50%;
+    transform: translate(-50%, -50%); background: rgba(255,255,255,0.55);
+  }
+
+  /* Bottom Right Controls + Ammo */
+  #br {
+    position: absolute; bottom: 18px; right: 18px;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  }
+  #ammo-box {
+    text-align: right; background: rgba(0,0,0,0.35); padding: 5px 10px;
+    border-radius: 6px; border-right: 3px solid #f59e0b; backdrop-filter: blur(2px);
+  }
+  #ammo { font-size: 20px; font-weight: 900; letter-spacing: 0.5px; }
+  #no-ammo {
+    position: fixed; top: 56%; left: 50%; transform: translateX(-50%);
+    font-size: 13px; font-weight: 800; color: #f97316; text-shadow: 0 1px 4px #000;
+    letter-spacing: 1px; display: none; z-index: 12;
+  }
+
+  #btns { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    width: 58px; height: 58px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.4);
+    background: rgba(15,18,22,0.55); color: #fff; font-weight: 800; font-size: 10px;
+    display: flex; align-items: center; justify-content: center; touch-action: none;
+  }
+  .btn:active { transform: scale(0.93); background: rgba(255,255,255,0.22); }
+  #btn-fire {
+    width: 68px; height: 68px; border-color: #fb923c;
+    background: rgba(234,88,12,0.62); font-size: 12px;
+  }
+</style>
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+
+<div id="crosshair">
+  <span class="ch-t"></span><span class="ch-b"></span><span class="ch-l"></span><span class="ch-r"></span>
+</div>
+<div id="no-ammo">NO AMMO</div>
+
+<div id="hud">
+  <div id="joy-zone" class="interactive"><div id="joy-knob"></div></div>
+  <div id="br">
+    <div id="ammo-box"><span id="ammo">12 / 48</span></div>
+    <div id="btns" class="interactive">
+      <button class="btn" id="btn-inspect">INSPECT</button>
+      <button class="btn" id="btn-reload">RELOAD</button>
+      <button class="btn" id="btn-fire">FIRE</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- Scene & Lighting (Desert Daylight) ---------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7fb0d6);
+scene.fog = new THREE.FogExp2(0xc4b59d, 0.018);
+
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.04, 140);
+camera.rotation.order = "YXZ";
+camera.position.set(0, 1.65, 0);
+scene.add(camera);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+document.body.prepend(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdceeff, 0xa88a62, 1.35));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.4);
+sun.position.set(20, 35, 18);
+scene.add(sun);
+
+/* ---------- Ground & Distant Hills ---------- */
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(180, 180),
+  new THREE.MeshStandardMaterial({ color: 0xb89668, roughness: 0.96 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// Subtle grid lines to feel movement on the floor
+const grid = new THREE.GridHelper(120, 40, 0x8f724c, 0x9c7f57);
+grid.position.y = 0.01;
+grid.material.opacity = 0.25;
+grid.material.transparent = true;
+scene.add(grid);
+
+// A few distant desert hills for horizon depth
+const hillMat = new THREE.MeshStandardMaterial({ color: 0x9e7d54, roughness: 1 });
+for (let i = 0; i < 14; i++) {
+  const ang = (i / 14) * Math.PI * 2;
+  const dist = 42 + (i % 3) * 14;
+  const hill = new THREE.Mesh(new THREE.ConeGeometry(16 + (i % 4) * 5, 14 + (i % 5) * 4, 7), hillMat);
+  hill.position.set(Math.cos(ang) * dist, 5, Math.sin(ang) * dist);
+  scene.add(hill);
+}
+
+/* ---------- Detailed 3D Hands + Tactical Pistol ---------- */
+const viewModel = new THREE.Group();
+// Positioned centered-right like the reference screenshot
+viewModel.position.set(0.08, -0.22, -0.44);
+camera.add(viewModel);
+
+const pistolGroup = new THREE.Group();
+viewModel.add(pistolGroup);
+
+const matBlackMetal = new THREE.MeshStandardMaterial({ color: 0x1b1e22, metalness: 0.72, roughness: 0.34 });
+const matSlide = new THREE.MeshStandardMaterial({ color: 0x24282e, metalness: 0.78, roughness: 0.28 });
+const matGrip = new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.85 });
+const matGlove = new THREE.MeshStandardMaterial({ color: 0x1c1e21, roughness: 0.92 });
+const matDot = new THREE.MeshBasicMaterial({ color: 0xd9dee6 });
+
+// Lower frame
+const frame = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.036, 0.24), matBlackMetal);
+frame.position.set(0, 0.02, -0.02);
+pistolGroup.add(frame);
+
+// Moving Slide (blowback)
+const slideGroup = new THREE.Group();
+const slide = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.048, 0.235), matSlide);
+slide.position.set(0, 0.056, -0.018);
+slideGroup.add(slide);
+
+// Front & Rear Iron Sights
+const rearL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.015, 0.014), matBlackMetal);
+rearL.position.set(-0.013, 0.084, 0.082);
+const rearR = rearL.clone(); rearR.position.x = 0.013;
+const rearDotL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.004, 0.002), matDot);
+rearDotL.position.set(-0.013, 0.085, 0.09);
+const rearDotR = rearDotL.clone(); rearDotR.position.x = 0.013;
+const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.016, 0.016), matBlackMetal);
+frontSight.position.set(0, 0.085, -0.125);
+const frontDot = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.004, 0.002), matDot);
+frontDot.position.set(0, 0.086, -0.116);
+slideGroup.add(rearL, rearR, rearDotL, rearDotR, frontSight, frontDot);
+pistolGroup.add(slideGroup);
+
+// Barrel
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.14, 10), matBlackMetal);
+barrel.rotation.x = Math.PI / 2;
+barrel.position.set(0, 0.054, -0.085);
+pistolGroup.add(barrel);
+
+// Grip & Magazine
+const grip = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.14, 0.062), matGrip);
+grip.rotation.x = 0.24;
+grip.position.set(0, -0.055, 0.062);
+pistolGroup.add(grip);
+
+const mag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.13, 0.048), matBlackMetal);
+mag.rotation.x = 0.24;
+mag.position.set(0, -0.06, 0.065);
+pistolGroup.add(mag);
+
+// Muzzle Flash
+const muzzleFlash = new THREE.Mesh(
+  new THREE.SphereGeometry(0.055, 8, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9 })
+);
+muzzleFlash.position.set(0, 0.056, -0.19);
+muzzleFlash.visible = false;
+pistolGroup.add(muzzleFlash);
+
+// Two Tactical Gloved Hands holding the pistol
+const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.15), matGlove);
+rightHand.position.set(0.015, -0.065, 0.12);
+rightHand.rotation.x = 0.15;
+pistolGroup.add(rightHand);
+
+const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.34, 10), matGlove);
+rightArm.rotation.x = Math.PI / 2 - 0.18;
+rightArm.rotation.z = 0.18;
+rightArm.position.set(0.08, -0.14, 0.28);
+pistolGroup.add(rightArm);
+
+const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.095, 0.12), matGlove);
+leftHand.position.set(-0.042, -0.055, 0.095);
+leftHand.rotation.y = 0.35;
+pistolGroup.add(leftHand);
+
+const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.058, 0.32, 10), matGlove);
+leftArm.rotation.x = Math.PI / 2 - 0.16;
+leftArm.rotation.z = -0.36;
+leftArm.position.set(-0.15, -0.15, 0.24);
+pistolGroup.add(leftArm);
+
+/* ---------- Animation & Weapon State ---------- */
+let ammo = 12, maxAmmo = 12, reserve = 48;
+let recoil = 0, slideBack = 0, muzzleTimer = 0;
+let reloadTimer = 0, inspectTimer = 0;
+let bobTime = 0, idleTime = 0;
+let swayX = 0, swayY = 0;
+
+function updateAmmoUI() {
+  document.getElementById("ammo").textContent = `${ammo} / ${reserve}`;
+  document.getElementById("no-ammo").style.display = ammo === 0 ? "block" : "none";
+}
+
+function fire() {
+  if (reloadTimer > 0) return;
+  if (ammo <= 0) { updateAmmoUI(); return; }
+  inspectTimer = 0;
+  ammo--;
+  recoil = 1.0;
+  slideBack = 0.055;
+  muzzleTimer = 0.045;
+  muzzleFlash.visible = true;
+  updateAmmoUI();
+}
+
+function startReload() {
+  if (reloadTimer > 0 || ammo >= maxAmmo || reserve <= 0) return;
+  inspectTimer = 0;
+  reloadTimer = 1.45;
+}
+
+function startInspect() {
+  if (reloadTimer > 0 || inspectTimer > 0) return;
+  inspectTimer = 2.6;
+}
+
+/* ---------- Mobile Controls ---------- */
+const joyZone = document.getElementById("joy-zone");
+const joyKnob = document.getElementById("joy-knob");
+let joyId = null, jx = 0, jy = 0;
+
+joyZone.addEventListener("touchstart", e => {
+  const t = e.changedTouches[0]; joyId = t.identifier; moveJoy(t);
+}, { passive: false });
+joyZone.addEventListener("touchmove", e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) if (t.identifier === joyId) moveJoy(t);
+}, { passive: false });
+joyZone.addEventListener("touchend", e => {
+  for (const t of e.changedTouches) if (t.identifier === joyId) {
+    joyId = null; jx = 0; jy = 0; joyKnob.style.transform = "translate(-50%,-50%)";
+  }
+});
+function moveJoy(t) {
+  const r = joyZone.getBoundingClientRect();
+  let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+  const max = r.width * 0.36, d = Math.hypot(dx, dy);
+  if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+  jx = dx / max; jy = dy / max;
+  joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+
+let lookId = null, lx = 0, ly = 0;
+renderer.domElement.addEventListener("touchstart", e => {
+  for (const t of e.changedTouches) {
+    if (lookId === null && t.clientX > window.innerWidth * 0.25) {
+      lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener("touchmove", e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookId) {
+      const dx = t.clientX - lx, dy = t.clientY - ly;
+      lx = t.clientX; ly = t.clientY;
+      camera.rotation.y -= dx * 0.0052;
+      camera.rotation.x = Math.max(-1.2, Math.min(1.2, camera.rotation.x - dy * 0.0044));
+      swayX = Math.max(-0.04, Math.min(0.04, swayX - dx * 0.00055));
+      swayY = Math.max(-0.03, Math.min(0.03, swayY + dy * 0.00045));
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener("touchend", e => {
+  for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
+});
+
+document.getElementById("btn-fire").addEventListener("touchstart", e => { e.preventDefault(); fire(); });
+document.getElementById("btn-fire").addEventListener("mousedown", fire);
+document.getElementById("btn-reload").addEventListener("click", startReload);
+document.getElementById("btn-inspect").addEventListener("click", startInspect);
+
+/* ---------- Main Loop ---------- */
+let prev = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (now - prev) / 1000);
+  prev = now;
+  idleTime += dt;
+
+  // Walk on the ground
+  const forward = new THREE.Vector3(-Math.sin(camera.rotation.y), 0, -Math.cos(camera.rotation.y));
+  const right = new THREE.Vector3(Math.cos(camera.rotation.y), 0, -Math.sin(camera.rotation.y));
+  const mv = new THREE.Vector3().addScaledVector(forward, -jy).addScaledVector(right, jx);
+  const moving = mv.lengthSq() > 0.01;
+  if (moving) {
+    mv.normalize().multiplyScalar(4.4 * dt);
+    camera.position.add(mv);
+    bobTime += dt * 9.5;
+  }
+
+  // Smooth sway decay
+  swayX += (0 - swayX) * Math.min(1, dt * 8);
+  swayY += (0 - swayY) * Math.min(1, dt * 8);
+
+  // Recoil & Slide
+  recoil = Math.max(0, recoil - dt * 5.8);
+  slideBack += (0 - slideBack) * Math.min(1, dt * 16);
+  if (muzzleTimer > 0) {
+    muzzleTimer -= dt;
+    if (muzzleTimer <= 0) muzzleFlash.visible = false;
+  }
+
+  // Reload Animation Timeline (1.45s)
+  let rOffY = 0, rRotX = 0, rRotZ = 0, magY = -0.06;
+  if (reloadTimer > 0) {
+    reloadTimer -= dt;
+    const p = 1 - Math.max(0, reloadTimer / 1.45);
+    if (p < 0.25) {
+      const k = p / 0.25;
+      rOffY = -0.09 * k; rRotX = -0.45 * k; rRotZ = 0.28 * k;
+    } else if (p < 0.55) {
+      rOffY = -0.09; rRotX = -0.45; rRotZ = 0.28;
+      magY = -0.06 - Math.sin(((p - 0.25) / 0.3) * Math.PI) * 0.22;
+    } else if (p < 0.78) {
+      rOffY = -0.06; rRotX = -0.25; rRotZ = 0.16;
+      slideBack = 0.05;
+    } else {
+      const k = 1 - (p - 0.78) / 0.22;
+      rOffY = -0.06 * k; rRotX = -0.25 * k; rRotZ = 0.16 * k;
+    }
+    if (reloadTimer <= 0) {
+      const take = Math.min(maxAmmo - ammo, reserve);
+      ammo += take; reserve -= take;
+      updateAmmoUI();
+    }
+  }
+
+  // Inspect Animation Timeline (2.6s)
+  let iRotY = 0, iRotZ = 0, iOffX = 0, iOffY = 0;
+  if (inspectTimer > 0) {
+    inspectTimer -= dt;
+    const p = 1 - Math.max(0, inspectTimer / 2.6);
+    const wave = Math.sin(p * Math.PI);
+    iRotY = -0.75 * wave;
+    iRotZ = 0.55 * wave;
+    iOffX = -0.05 * wave;
+    iOffY = 0.05 * wave;
+  }
+
+  // Apply Combined Procedural Animation
+  const bobX = moving ? Math.cos(bobTime * 0.5) * 0.014 : 0;
+  const bobY = moving ? Math.abs(Math.sin(bobTime)) * 0.016 : Math.sin(idleTime * 2.1) * 0.004;
+
+  slideGroup.position.z = ammo === 0 ? 0.048 : slideBack;
+  mag.position.y = magY;
+
+  viewModel.position.set(
+    0.08 + bobX + swayX + iOffX,
+    -0.22 + bobY + swayY + rOffY + iOffY,
+    -0.44 + recoil * 0.055
+  );
+  viewModel.rotation.set(
+    recoil * 0.19 + rRotX,
+    iRotY,
+    rRotZ + iRotZ
+  );
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+updateAmmoUI();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
